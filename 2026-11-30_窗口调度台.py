@@ -43,7 +43,7 @@ INF = float('inf')
 
 def erlang_c(c, lam, mu):
     """M/M/c 的等待概率 P(队列非空)；返回 (P_wait, Wq, Lq, W)"""
-    a = lam / mu                       # 提供的负荷（Erlang）
+    a = lam / mu
     rho = a / c
     if rho >= 1:
         return 1.0, INF, INF, INF
@@ -73,15 +73,15 @@ def theory_cost(c, lam, mu, staff_cost, wait_cost):
 def simulate(c, lam, mu, hours=10, patience=10.0, seed=1):
     """模拟 hours 小时，返回统计字典"""
     rnd = random.Random(seed)
-    lam_m = lam / 60.0                 # 每分钟到达率
-    mu_m = mu / 60.0                   # 每分钟服务率
+    lam_m = lam / 60.0
+    mu_m = mu / 60.0
     T = hours * 60.0
 
     t = 0.0
     nxt = rnd.expovariate(lam_m)
-    busy = []                          # 堆：窗口空闲时刻
+    busy = []
     idle = c
-    queue = deque()                    # 队列里顾客的到达时刻
+    queue = deque()
     arrivals = served = abandoned = 0
     waits = []
     max_q = 0
@@ -300,7 +300,7 @@ def check():
 
     print('== 窗口调度台 自检 ==')
 
-    p, wq, lq, w = erlang_c(1, 8, 10)          # M/M/1, rho=0.8
+    p, wq, lq, w = erlang_c(1, 8, 10)
     rep('c=1 时 Erlang-C 退化为 ρ（M/M/1 的 P(等待)）', abs(p - 0.8) < 1e-9)
     rep('c=1 的平均等待与 M/M/1 公式一致', abs(wq - mm1_wait(8, 10)) < 1e-12)
     rep('平均逗留时间 = 等待 + 服务（1/μ）', abs(w - (wq + 1.0 / 10)) < 1e-12)
@@ -322,14 +322,15 @@ def check():
     rep('26 组参数下 P(等待) 都落在 [0,1]', okrange)
 
     m = simulate(2, 20, 15, hours=12, patience=99, seed=42)
-    rep('模拟：到达 = 服务 + 放弃 + 结束时仍在等', m['arrivals'] == m['served'] + m['abandoned'] + m['still_waiting'])
+    rep('模拟：到达 = 服务 + 放弃 + 结束时仍在等',
+        m['arrivals'] == m['served'] + m['abandoned'] + m['still_waiting'])
     rep('模拟：同一 seed 结果一致', m == simulate(2, 20, 15, hours=12, patience=99, seed=42))
     lam_m = 20 * 12
-    rep('模拟到达数大致符合 λ·T（误差 < 15%）',
+    rep('模拟到达数大致符合 λ·T（误差 15% 以内）',
         abs(m['arrivals'] - lam_m) / lam_m < 0.15)
     theo = erlang_c(2, 20, 15)[1] * 60
-    msg = '模拟平均等待与理论相差在 35% 以内（理论 {:.1f} 分，模拟 {:.1f} 分）'.format(
-        theo, m['avg_wait_min'])
+    msg = ('模拟平均等待与理论相差在 35% 以内'
+           '（理论 {:.1f} 分，模拟 {:.1f} 分）').format(theo, m['avg_wait_min'])
     rep(msg, abs(m['avg_wait_min'] - theo) < 0.35 * max(theo, 1))
     m3 = simulate(3, 20, 15, hours=12, patience=99, seed=42)
     rep('多开窗口后模拟平均等待明显下降', m3['avg_wait_min'] < m['avg_wait_min'])
