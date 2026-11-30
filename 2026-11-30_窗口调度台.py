@@ -40,7 +40,7 @@ import heapq
 
 INF = float('inf')
 
-# ---------------------------------------------------------------- 排队论
+
 def erlang_c(c, lam, mu):
     """M/M/c 的等待概率 P(队列非空)；返回 (P_wait, Wq, Lq, W)"""
     a = lam / mu                       # 提供的负荷（Erlang）
@@ -70,7 +70,6 @@ def theory_cost(c, lam, mu, staff_cost, wait_cost):
     return c * staff_cost + lam * wq * wait_cost
 
 
-# ---------------------------------------------------------------- 蒙特卡洛
 def simulate(c, lam, mu, hours=10, patience=10.0, seed=1):
     """模拟 hours 小时，返回统计字典"""
     rnd = random.Random(seed)
@@ -133,7 +132,6 @@ def sim_cost(m, c, staff_cost, wait_cost, abandon_fee):
         + m['abandoned'] * abandon_fee
 
 
-# ---------------------------------------------------------------- 关卡
 LEVELS = [
     {'name': '校园便利店', 'lam': 20, 'mu': 15, 'staff': 60.0, 'wait': 80.0,
      'fee': 15.0, 'patience': 8,
@@ -173,7 +171,6 @@ def score_of(c, cbest):
     return 5
 
 
-# ---------------------------------------------------------------- 游戏
 HELP_TEXT = """命令表
   open 3     决定开 3 个窗口
   theory     当前开窗数下的理论指标与成本
@@ -289,7 +286,6 @@ def game_loop():
     print('\n全部 %d 关完成，总分 %d / %d。' % (len(LEVELS), score, 20 * len(LEVELS)))
 
 
-# ---------------------------------------------------------------- 自检
 def check():
     ok = fail = 0
 
@@ -304,7 +300,6 @@ def check():
 
     print('== 窗口调度台 自检 ==')
 
-    # Erlang-C 的边界与已知值
     p, wq, lq, w = erlang_c(1, 8, 10)          # M/M/1, rho=0.8
     rep('c=1 时 Erlang-C 退化为 ρ（M/M/1 的 P(等待)）', abs(p - 0.8) < 1e-9)
     rep('c=1 的平均等待与 M/M/1 公式一致', abs(wq - mm1_wait(8, 10)) < 1e-12)
@@ -312,12 +307,10 @@ def check():
     rep('Little 公式：Lq = λ·Wq', abs(lq - 8 * wq) < 1e-12)
     rep('ρ ≥ 1 时返回无穷等待', erlang_c(2, 30, 10)[1] == INF)
 
-    # 单调性：窗口越多，等待越短
     waits = [erlang_c(c, 20, 8)[1] for c in range(3, 9)]
     rep('窗口数增加时理论等待单调下降',
         all(waits[i] >= waits[i + 1] for i in range(len(waits) - 1)))
 
-    # 各种 λ/μ/c 下 P(等待) 都在 0..1
     okrange = True
     for lam in (5, 12, 30, 55):
         for mu in (6, 10, 14):
@@ -328,7 +321,6 @@ def check():
                         okrange = False
     rep('26 组参数下 P(等待) 都落在 [0,1]', okrange)
 
-    # 模拟与理论对照
     m = simulate(2, 20, 15, hours=12, patience=99, seed=42)
     rep('模拟：到达 = 服务 + 放弃 + 结束时仍在等', m['arrivals'] == m['served'] + m['abandoned'] + m['still_waiting'])
     rep('模拟：同一 seed 结果一致', m == simulate(2, 20, 15, hours=12, patience=99, seed=42))
@@ -336,18 +328,16 @@ def check():
     rep('模拟到达数大致符合 λ·T（误差 < 15%）',
         abs(m['arrivals'] - lam_m) / lam_m < 0.15)
     theo = erlang_c(2, 20, 15)[1] * 60
-    rep('模拟平均等待与理论相差 < 35%%（理论 %.1f 分，模拟 %.1f 分）'
-        % (theo, m['avg_wait_min']),
-        abs(m['avg_wait_min'] - theo) < 0.35 * max(theo, 1))
+    msg = '模拟平均等待与理论相差在 35% 以内（理论 {:.1f} 分，模拟 {:.1f} 分）'.format(
+        theo, m['avg_wait_min'])
+    rep(msg, abs(m['avg_wait_min'] - theo) < 0.35 * max(theo, 1))
     m3 = simulate(3, 20, 15, hours=12, patience=99, seed=42)
     rep('多开窗口后模拟平均等待明显下降', m3['avg_wait_min'] < m['avg_wait_min'])
     rep('窗口越多最长队列越短', m3['max_queue'] <= m['max_queue'])
 
-    # 耐心机制
-    m4 = simulate(1, 20, 15, hours=6, patience=0.0, seed=7)   # ρ>1 且零耐心
+    m4 = simulate(1, 20, 15, hours=6, patience=0.0, seed=7)
     rep('零耐心 + 过载 ⇒ 出现大量放弃', m4['abandoned'] > 0 and m4['served'] < m4['arrivals'])
 
-    # 成本与最优窗口
     for lv in LEVELS:
         cb, cost = best_c(lv)
         rep('%s：最优窗口 c*=%d 满足 c·μ > λ' % (lv['name'], cb), cb * lv['mu'] > lv['lam'])
@@ -357,12 +347,10 @@ def check():
     rep('成本在很多窗口时趋于线性增长（窗口工资主导）',
         theory_cost(9, 20, 15, 60.0, 80.0) > theory_cost(8, 20, 15, 60.0, 80.0))
 
-    # 评分
     rep('猜中得 20 分', score_of(3, 3) == 20)
     rep('差 1 个得 12 分', score_of(4, 3) == 12 and score_of(2, 3) == 12)
     rep('差 2 个以上得 5 分', score_of(5, 3) == 5)
 
-    # 关卡设计合理：每关最优窗口都不超过 8
     rep('5 关的最优窗口都在 1~8 之间', all(1 <= best_c(lv)[0] <= 8 for lv in LEVELS))
     rep('5 关参数互不相同', len({(lv['lam'], lv['mu']) for lv in LEVELS}) == len(LEVELS))
     rep('每关都能稳定排班（存在 c 使 ρ<1）',
