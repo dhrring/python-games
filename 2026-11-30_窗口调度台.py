@@ -336,7 +336,7 @@ def check():
     rep('模拟到达数大致符合 λ·T（误差 < 15%）',
         abs(m['arrivals'] - lam_m) / lam_m < 0.15)
     theo = erlang_c(2, 20, 15)[1] * 60
-    rep('模拟平均等待与理论相差 < 35%（理论 %.1f 分，模拟 %.1f 分）'
+    rep('模拟平均等待与理论相差 < 35%%（理论 %.1f 分，模拟 %.1f 分）'
         % (theo, m['avg_wait_min']),
         abs(m['avg_wait_min'] - theo) < 0.35 * max(theo, 1))
     m3 = simulate(3, 20, 15, hours=12, patience=99, seed=42)
