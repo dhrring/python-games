@@ -163,7 +163,7 @@ LEVELS = [
         "expr": "8 / 2 / 2",
         "answer": ["8", "2", "/", "2", "/"],
         "expect": Fraction(2),
-        "hint": "第二个 / 进栈时，栈顶是同级且左结合的 /，立刻弹出。写成 8 2 2 / / 就是右结合了，结果是 8 的一半的一半反过来算成 0.5 倍……实际 8/(2/2)=8，错的。",
+        "hint": "第二个 / 进栈时，栈顶是同级且左结合的 /，立刻弹出。写成 8 2 2 / / 就是右结合，那等于 8/(2/2)=8，错的。",
     },
     {
         "title": "第三关 · 幂运算右结合",
@@ -372,7 +372,7 @@ def check():
     t("求值 1/3 保留分数", lambda: eval_rpn(["1", "3", "/"]).__eq__(Fraction(1, 3)))
     t("求值 括号", lambda: eval_rpn(to_rpn(tokenize("(1+2)*(3+4)"))).__eq__(Fraction(21)))
     t("除零被拦", lambda: raises(lambda: eval_rpn(["1", "0", "/"])))
-    t("缺右括号被拒", lambda: raises(lambda: to_rpn(tokenize("(1+2")))
+    t("缺右括号被拒", lambda: raises(lambda: to_rpn(tokenize("(1+2"))))
     t("多右括号被拒", lambda: raises(lambda: to_rpn(tokenize("1+2)"))))
     t("后缀缺操作数被拒", lambda: raises(lambda: eval_rpn(["1", "+"])))
     t("后缀剩多余数被拒", lambda: raises(lambda: eval_rpn(["1", "2"])))
