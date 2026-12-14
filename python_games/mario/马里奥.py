@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.1.0 —— 纯标准库、单文件引擎。
+终端马里奥 v0.1.1 —— 纯标准库、单文件引擎。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -127,7 +127,60 @@ class Level:
         return self.at(col, row) in SOLID
 
 
+def _span(tok):
+    if "-" in tok:
+        a, b = tok.split("-", 1)
+        return list(range(int(a), int(b) + 1))
+    return [int(tok)]
+
+
+def build_rows(text):
+    width = 210
+    rows = [[EMPTY] * width for _ in range(H)]
+    for raw in text.splitlines():
+        line = raw.split(";")[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        op = parts[0]
+        if op in ("fill", "tile"):
+            ch = parts[1]
+            if ch == "_":
+                ch = EMPTY
+            cols = _span(parts[2])
+            rws = _span(parts[3])
+            for r in rws:
+                for c in cols:
+                    if 0 <= r < H and 0 <= c < width:
+                        rows[r][c] = ch
+        elif op == "stair":
+            ch = parts[1]
+            start = int(parts[2])
+            steps = int(parts[3])
+            base = int(parts[4])
+            for i in range(steps):
+                for c in range(start + i, start + steps + 1):
+                    for r in range(base - i, base + 1):
+                        if 0 <= r < H and 0 <= c < width:
+                            rows[r][c] = ch
+        elif op == "pole":
+            ch = parts[1]
+            col = int(parts[2])
+            for r in _span(parts[3]):
+                if 0 <= r < H and 0 <= col < width:
+                    rows[r][col] = ch
+        elif op == "spawn":
+            col = int(parts[1])
+            row = int(parts[2])
+            rows[row][col] = SPAWN
+    return ["".join(r) for r in rows]
+
+
 def load_level(name):
+    spec = os.path.join(LEVEL_DIR, name + ".spec")
+    if os.path.exists(spec):
+        with open(spec, "r", encoding="utf-8") as f:
+            return Level(name, "\n".join(build_rows(f.read())))
     path = os.path.join(LEVEL_DIR, name + ".txt")
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -527,7 +580,7 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.1.0  操作说明
+终端马里奥 v0.1.1  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
