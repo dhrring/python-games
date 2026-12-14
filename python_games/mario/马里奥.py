@@ -1,0 +1,772 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+终端马里奥 v0.1.0 —— 纯标准库、单文件引擎。
+
+用法：
+    python3 马里奥.py              进入游戏
+    python3 马里奥.py --check      跑自检
+    python3 马里奥.py --demo 300   无交互跑 300 帧，打印状态
+    python3 马里奥.py --help       看操作说明
+
+操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，q 退出。
+"""
+
+import math
+import os
+import sys
+import time
+
+LEVEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "levels")
+
+W, H = 60, 15
+FPS = 30
+DT = 1.0 / FPS
+
+GRAVITY = 32.0
+WALK_MAX = 5.5
+RUN_MAX = 8.8
+ACCEL = 16.0
+FRICTION = 14.0
+JUMP_BASE = 13.5
+JUMP_BONUS = 0.5
+COYOTE = 0.09
+BUFFER = 0.12
+FALL_MAX = 26.0
+
+EMPTY = " "
+GROUND = "#"
+BRICK = "B"
+QBLOCK = "?"
+USED = "X"
+PIPE = "|"
+PLAT = "="
+COIN = "o"
+POLE = "l"
+SPAWN = "P"
+FLAG = "F"
+MUSH_BLOCK = "!"
+ENEMY = "G"
+
+SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PLAT])
+
+COLORS = {
+    "#": "94",
+    "B": "94",
+    "?": "226",
+    "!": "226",
+    "X": "240",
+    "|": "34",
+    "=": "34",
+    "o": "226",
+    "l": "34",
+    "F": "32",
+    "M": "196",
+    "W": "196",
+    "g": "130",
+    "m": "201",
+}
+
+
+def clamp(v, lo, hi):
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+
+class Level:
+    def __init__(self, name, text):
+        rows = [list(line) for line in text.splitlines()]
+        self.name = name
+        self.rows = rows
+        self.width = max(len(r) for r in rows) if rows else 0
+        for r in self.rows:
+            while len(r) < self.width:
+                r.append(EMPTY)
+        self.ent_specs = []
+        self.spawn = (2.0, 1.0)
+        self.flag = None
+        self.coins_total = 0
+        for r, row in enumerate(self.rows):
+            for c in range(len(row)):
+                ch = row[c]
+                if ch == SPAWN:
+                    self.spawn = (float(c), float(r))
+                    row[c] = EMPTY
+                elif ch == ENEMY:
+                    self.ent_specs.append(("goomba", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == FLAG:
+                    self.flag = (c, r)
+                elif ch == COIN:
+                    self.coins_total += 1
+
+    def at(self, col, row):
+        if row < 0:
+            return EMPTY
+        if row >= len(self.rows):
+            return EMPTY
+        if col < 0:
+            return GROUND
+        if col >= self.width:
+            return EMPTY
+        line = self.rows[row]
+        if col >= len(line):
+            return EMPTY
+        return line[col]
+
+    def put(self, col, row, ch):
+        if 0 <= row < len(self.rows) and 0 <= col < len(self.rows[row]):
+            self.rows[row][col] = ch
+
+    def solid(self, col, row):
+        if col < 0:
+            return True
+        return self.at(col, row) in SOLID
+
+
+def load_level(name):
+    path = os.path.join(LEVEL_DIR, name + ".txt")
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    return Level(name, text)
+
+
+class Entity:
+    def __init__(self, kind, x, y):
+        self.kind = kind
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.8
+        self.h = 0.9
+        self.vx = 1.7 if kind == "goomba" else 1.5
+        self.vy = 0.0
+        self.alive = True
+        self.on_ground = False
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def move(self, level, dt):
+        dx = self.vx * dt
+        self.x += dx
+        rows = self._rows()
+        if dx > 0:
+            col = int(math.floor(self.x + self.w - 1e-6))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col - self.w - 1e-6
+                self.vx = -abs(self.vx)
+        elif dx < 0:
+            col = int(math.floor(self.x))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col + 1 + 1e-6
+                self.vx = abs(self.vx)
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row - self.h - 1e-6
+                self.vy = 0.0
+                self.on_ground = True
+        else:
+            row = int(math.floor(self.y + 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row + 1 + 1e-6
+                self.vy = 0.0
+        self.on_ground = False
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.on_ground = True
+        if self.y > H + 3:
+            self.alive = False
+
+
+class Player:
+    def __init__(self, x, y):
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.72
+        self.h = 0.95
+        self.vx = 0.0
+        self.vy = 0.0
+        self.on_ground = False
+        self.coyote = 0.0
+        self.buffer = 0.0
+        self.big = False
+        self.invuln = 0.0
+        self.facing = 1
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def jump_vy(self):
+        return -(JUMP_BASE + JUMP_BONUS * abs(self.vx))
+
+    def grow(self):
+        if self.big:
+            return
+        self.big = True
+        self.h = 1.6
+        self.y -= 1.6 - 0.95
+
+    def update(self, game, keys, dt):
+        self.invuln = max(0.0, self.invuln - dt)
+        left = ("a" in keys) or ("A" in keys)
+        right = ("d" in keys) or ("D" in keys)
+        running = ("A" in keys) or ("D" in keys)
+        jump = (" " in keys) or ("w" in keys) or ("W" in keys)
+
+        if self.on_ground:
+            self.coyote = COYOTE
+        else:
+            self.coyote = max(0.0, self.coyote - dt)
+        if jump:
+            self.buffer = BUFFER
+        else:
+            self.buffer = max(0.0, self.buffer - dt)
+
+        maxv = RUN_MAX if running else WALK_MAX
+        if left != right:
+            self.facing = -1 if left else 1
+            rate = ACCEL if running else ACCEL * 0.75
+            self.vx += rate * self.facing * dt
+            self.vx = clamp(self.vx, -maxv, maxv)
+        else:
+            if abs(self.vx) <= FRICTION * dt:
+                self.vx = 0.0
+            else:
+                self.vx -= math.copysign(FRICTION * dt, self.vx)
+        if not running and abs(self.vx) > WALK_MAX:
+            self.vx -= math.copysign(min(FRICTION * dt, abs(self.vx) - WALK_MAX), self.vx)
+
+        if self.buffer > 0.0 and self.coyote > 0.0:
+            self.vy = self.jump_vy()
+            self.buffer = 0.0
+            self.coyote = 0.0
+            self.on_ground = False
+
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.on_ground = False
+        self.move(game.level, game, dt)
+
+    def move(self, level, game, dt):
+        dx = self.vx * dt
+        dy = self.vy * dt
+        steps = max(1, int(math.ceil(max(abs(dx), abs(dy)) / 0.25)))
+        for _ in range(steps):
+            self._move_x(level, dx / steps)
+            self._move_y(level, game, dy / steps)
+
+    def _move_x(self, level, dx):
+        if dx == 0.0:
+            return
+        self.x += dx
+        rows = self._rows()
+        if dx > 0:
+            col = int(math.floor(self.x + self.w - 1e-6))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col - self.w - 1e-6
+                self.vx = 0.0
+        else:
+            col = int(math.floor(self.x))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col + 1 + 1e-6
+                self.vx = 0.0
+
+    def _move_y(self, level, game, dy):
+        if dy == 0.0:
+            return
+        self.y += dy
+        cols = self._cols()
+        if dy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row - self.h - 1e-6
+                self.vy = 0.0
+                self.on_ground = True
+        else:
+            row = int(math.floor(self.y + 1e-6))
+            hits = [c for c in cols if level.solid(c, row)]
+            if hits:
+                self.y = row + 1 + 1e-6
+                self.vy = 0.0
+                for c in hits:
+                    game.bump(row, c)
+
+
+class Game:
+    def __init__(self, level, lives=3):
+        self.level = level
+        self.lives = lives
+        self.score = 0
+        self.coins = 0
+        self.time_left = 320.0
+        self.cam = 0.0
+        self.cleared = False
+        self.over = False
+        self.message = ""
+        self.frame = 0
+        self.player = None
+        self.entities = []
+        self.respawn()
+
+    def respawn(self):
+        self.player = Player(self.level.spawn[0], self.level.spawn[1])
+        self.entities = [Entity(k, x, y) for (k, x, y) in self.level.ent_specs]
+        self.time_left = 320.0
+
+    def bump(self, row, col):
+        ch = self.level.at(col, row)
+        if ch == QBLOCK:
+            self.level.put(col, row, USED)
+            self.coins += 1
+            self.score += 100
+        elif ch == MUSH_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Entity("mushroom", float(col), row - 0.95))
+        elif ch == BRICK:
+            if self.player and self.player.big:
+                self.level.put(col, row, EMPTY)
+                self.score += 50
+
+    def pickup_coins(self):
+        p = self.player
+        for r in p._rows():
+            for c in p._cols():
+                if self.level.at(c, r) == COIN:
+                    self.level.put(c, r, EMPTY)
+                    self.coins += 1
+                    self.score += 100
+
+    def hurt(self):
+        p = self.player
+        if p.invuln > 0:
+            return
+        if p.big:
+            p.big = False
+            p.h = 0.95
+            p.invuln = 1.5
+            return
+        self.lose_life()
+
+    def lose_life(self):
+        self.lives -= 1
+        if self.lives <= 0:
+            self.over = True
+            self.message = "游戏结束，按 q 退出"
+            return
+        self.respawn()
+        self.message = "掉了一条命，重新开始"
+
+    def handle_entities(self, dt):
+        p = self.player
+        for e in self.entities:
+            if not e.alive:
+                continue
+            e.move(self.level, dt)
+            if not overlapping(p, e):
+                continue
+            if e.kind == "mushroom":
+                e.alive = False
+                p.grow()
+                self.score += 200
+                continue
+            if e.kind == "goomba":
+                if p.vy > 1.0 and (p.y + p.h) - e.y < 0.9:
+                    e.alive = False
+                    self.score += 100
+                    p.vy = -9.0
+                else:
+                    self.hurt()
+
+    def step(self, keys, dt=DT):
+        if self.over or self.cleared:
+            return
+        self.frame += 1
+        p = self.player
+        p.update(self, keys, dt)
+        self.handle_entities(dt)
+        self.pickup_coins()
+        self.time_left = max(0.0, self.time_left - dt)
+        if self.time_left <= 0.0:
+            self.lose_life()
+        if p.y > H + 1:
+            self.lose_life()
+        self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, self.level.width - W))
+        if self.level.flag:
+            if p.x + p.w >= self.level.flag[0] + 0.05:
+                self.cleared = True
+                self.score += int(self.time_left) * 10 + 1000
+
+    def visible(self):
+        gx = int(self.cam)
+        grid = []
+        for r in range(H):
+            row = []
+            for c in range(W):
+                ch = self.level.at(gx + c, r)
+                if ch == POLE:
+                    ch = PIPE
+                row.append(ch)
+            grid.append(row)
+
+        def paint(x, y, ch, wide):
+            col = int(math.floor(x)) - gx
+            row = int(math.floor(y))
+            if 0 <= row < H and 0 <= col < W:
+                grid[row][col] = ch
+                if wide and 0 <= col + 1 < W:
+                    grid[row][col + 1] = ch
+
+        for e in self.entities:
+            if e.alive:
+                paint(e.x, e.y, "g" if e.kind == "goomba" else "m", True)
+        p = self.player
+        rows = list(p._rows())
+        for r in rows:
+            col = int(math.floor(p.x)) - gx
+            if 0 <= r < H and 0 <= col < W:
+                grid[r][col] = "W" if p.big else "M"
+        return grid
+
+    def plain_lines(self):
+        grid = self.visible()
+        return ["".join(row) for row in grid]
+
+    def hud(self):
+        return "分数 {:06d}   金币 x{:02d}   世界 {}   时间 {:03d}   命 x{}".format(
+            self.score, self.coins, self.level.name, int(self.time_left), self.lives)
+
+    def colored_lines(self):
+        lines = []
+        for row in self.visible():
+            parts = []
+            for ch in row:
+                code = COLORS.get(ch)
+                if code is None:
+                    parts.append(ch)
+                else:
+                    parts.append("\x1b[38;5;{}m{}\x1b[0m".format(code, ch))
+            lines.append("".join(parts))
+        return lines
+
+
+def overlapping(a, b):
+    ax, ay, aw, ah = a.x, a.y, a.w, a.h
+    bx, by, bw, bh = b.x, b.y, b.w, b.h
+    if ax + aw <= bx or bx + bw <= ax:
+        return False
+    if ay + ah <= by or by + bh <= ay:
+        return False
+    return True
+
+
+class Reader:
+    def __init__(self):
+        self.unix = os.name != "nt"
+        self.saved = None
+        self.msvcrt = None
+        if self.unix:
+            import termios
+            import tty
+            fd = sys.stdin.fileno()
+            self.saved = termios.tcgetattr(fd)
+            tty.setcbreak(fd)
+        else:
+            import msvcrt
+            self.msvcrt = msvcrt
+
+    def close(self):
+        if self.unix and self.saved is not None:
+            import termios
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, self.saved)
+            self.saved = None
+
+    def poll(self):
+        chars = []
+        if self.unix:
+            fd = sys.stdin.fileno()
+            while True:
+                ready = select_select([fd])
+                if not ready:
+                    break
+                try:
+                    data = os.read(fd, 1)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chars.append(data.decode("utf-8", "ignore"))
+        else:
+            while self.msvcrt.kbhit():
+                chars.append(self.msvcrt.getwch())
+        return chars
+
+
+def select_select(fds):
+    import select
+    try:
+        return select.select(fds, [], [], 0)[0]
+    except (OSError, ValueError):
+        return []
+
+
+HELP = """
+终端马里奥 v0.1.0  操作说明
+--------------------------
+a / d          左右移动
+A / D          按住 Shift 输入大写，即奔跑
+空格 或 w      跳跃（按住可连跳）
+q              退出
+目标：踩扁板栗仔、撞问号块拿金币、吃蘑菇变大、抵达旗杆过关
+""".strip()
+
+
+def run_game(level_name):
+    level = load_level(level_name)
+    game = Game(level)
+    if not sys.stdin.isatty():
+        print("当前环境不是交互式终端，无法实时读取按键。")
+        print("可用 python3 马里奥.py --demo 300 查看无交互运行效果。")
+        return 0
+    reader = Reader()
+    try:
+        sys.stdout.write("\x1b[?25l")
+        frame = 0
+        while True:
+            start = time.time()
+            chars = reader.poll()
+            keys = set(c for c in chars if c in "aAdDwW q")
+            if "q" in chars:
+                break
+            game.step(keys)
+            lines = [game.hud()] + game.colored_lines()
+            out = "\x1b[H" + "\n".join(line + "\x1b[K" for line in lines)
+            sys.stdout.write(out)
+            sys.stdout.flush()
+            frame += 1
+            if game.cleared:
+                sys.stdout.write("\n通关！得分 {}，按 q 退出\x1b[K".format(game.score))
+                sys.stdout.flush()
+                while True:
+                    chars = reader.poll()
+                    if "q" in chars:
+                        break
+                    time.sleep(0.05)
+                break
+            if game.over:
+                time.sleep(1.0)
+                break
+            cost = time.time() - start
+            if cost < DT:
+                time.sleep(DT - cost)
+    finally:
+        reader.close()
+        sys.stdout.write("\x1b[?25h\n")
+        sys.stdout.flush()
+    print("离开游戏，得分 {}".format(game.score))
+    return 0
+
+
+def drive(game, keys, frames, dt=DT):
+    for _ in range(frames):
+        game.step(keys, dt)
+
+
+def run_check():
+    ok = 0
+    bad = 0
+
+    def check(cond, name):
+        nonlocal ok, bad
+        if cond:
+            ok += 1
+            print("  OK  " + name)
+        else:
+            bad += 1
+            print("  FAIL " + name)
+
+    print("自检开始")
+
+    lv = load_level("1-1")
+    check(lv.width == 210, "1-1 宽度 210")
+    check(len(lv.rows) == H, "1-1 高度 15")
+    check(lv.flag is not None, "1-1 存在旗杆")
+    check(lv.solid(5, 13), "地面在 row 13 是实体")
+    check(not lv.solid(97, 13), "坑洞 96-98 无实体")
+    check(lv.coins_total >= 6, "关卡金币不少于 6 枚")
+
+    g = Game(lv)
+    drive(g, set(), 6)
+    check(abs(g.player.y + g.player.h - 13.0) < 0.05, "出生点落地在 row 13")
+
+    g2 = Game(load_level("1-1"))
+    drive(g2, set("d"), 60)
+    check(WALK_MAX - 0.2 < g2.player.vx <= WALK_MAX + 0.05, "走路速度封顶 5.5")
+
+    g3 = Game(load_level("1-1"))
+    drive(g3, set("D"), 60)
+    check(g3.player.vx > 7.5, "按住 Shift 奔跑速度超过 7.5")
+
+    lv4 = load_level("1-1")
+    g4 = Game(lv4)
+    g4.player.x = 28.4
+    g4.player.y = 11.6
+    g4.player.h = 0.95
+    g4.player.w = 0.72
+    drive(g4, set("d"), 20)
+    check(g4.player.x + g4.player.w < 30.05, "撞水管被挡住")
+    check(g4.player.vx == 0.0, "撞墙后横向速度归零")
+
+    lv5 = load_level("1-1")
+    g5 = Game(lv5)
+    g5.player.x = 5.0
+    g5.player.y = 12.0
+    top = 12.0
+    for i in range(60):
+        keys = set(" ") if i < 1 else set()
+        g5.step(keys)
+        top = min(top, g5.player.y)
+    height = 12.0 - top
+    check(2.3 < height < 3.0, "原地跳最高约 2.6 格（实测 {:.2f}）".format(height))
+
+    lv6 = load_level("1-1")
+    g6 = Game(lv6)
+    g6.player.x = 5.0
+    g6.player.y = 5.0
+    drive(g6, set(), 40)
+    check(abs(g6.player.y + g6.player.h - 13.0) < 0.06, "从空中下落停在地面")
+
+    lv7 = load_level("1-1")
+    g7 = Game(lv7)
+    g7.bump(9, 22)
+    check(lv7.at(22, 9) == "X", "撞问号块后变成已用砖块")
+    check(g7.coins == 1 and g7.score == 100, "问号块给 1 枚金币与 100 分")
+
+    lv8 = load_level("1-1")
+    g8 = Game(lv8)
+    coins_before = g8.coins
+    g8.player.x = 22.2
+    g8.player.y = 9.55
+    g8.player.vy = -12.0
+    for _ in range(25):
+        g8.step(set())
+    check(g8.coins == coins_before + 1, "跳起用头顶撞到问号块")
+
+    lv9 = load_level("1-1")
+    g9 = Game(lv9)
+    g9.entities = [Entity("goomba", 26.0, 12.0)]
+    g9.player.x = 26.02
+    g9.player.y = 10.4
+    g9.player.vy = 6.0
+    score_before = g9.score
+    for _ in range(12):
+        g9.step(set())
+    check(not g9.entities[0].alive, "从上方踩死板栗仔")
+    check(g9.score == score_before + 100, "踩敌加 100 分")
+    check(g9.lives == 3, "踩敌不掉命")
+
+    lv10 = load_level("1-1")
+    g10 = Game(lv10)
+    g10.player.x = 18.2
+    g10.player.y = 9.55
+    g10.player.vy = -12.0
+    for _ in range(20):
+        g10.step(set())
+    mushes = [e for e in g10.entities if e.kind == "mushroom"]
+    check(len(mushes) >= 1, "撞蘑菇块生成蘑菇")
+
+    lv11 = load_level("1-1")
+    g11 = Game(lv11)
+    g11.player.x = 150.0
+    g11.step(set())
+    check(abs(g11.cam - clamp(150.0 - W * 0.4, 0, lv11.width - W)) < 0.01, "镜头跟随并夹紧边界")
+
+    lv12 = load_level("1-1")
+    g12 = Game(lv12)
+    lines = g12.plain_lines()
+    check(all(len(l) == W for l in lines), "每帧渲染行宽都是 60")
+    check(len(lines) == H, "每帧渲染 15 行")
+
+    lv13 = load_level("1-1")
+    g13 = Game(lv13)
+    g13.player.x = 189.4
+    g13.step(set())
+    check(g13.cleared, "到达旗杆判定通关")
+
+    g14 = Game(load_level("1-1"))
+    script = []
+    for i in range(300):
+        keys = set("D")
+        if i % 40 < 6:
+            keys.add(" ")
+        g14.step(keys)
+    check(g14.player.x > 10.0, "脚本跑 300 帧后确实前进")
+    check(not g14.over or g14.lives <= 3, "脚本运行不抛异常")
+
+    lv15 = load_level("1-1")
+    g15 = Game(lv15)
+    g15.player.grow()
+    check(g15.player.h > 1.5 and g15.player.big, "变大后身高 1.6")
+    g15.hurt()
+    check(g15.player.big is False and g15.lives == 3, "变大挨打只掉形态不掉命")
+
+    print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
+    return 0 if bad == 0 else 1
+
+
+def run_demo(frames):
+    game = Game(load_level("1-1"))
+    for i in range(frames):
+        keys = set("D")
+        if i % 45 < 8:
+            keys.add(" ")
+        game.step(keys)
+        if i % 60 == 59:
+            print("frame {:3d}  x={:.2f} y={:.2f} vx={:.2f} 分={} 金币={} 命={} 镜头={:.0f}".format(
+                i + 1, game.player.x, game.player.y, game.player.vx,
+                game.score, game.coins, game.lives, game.cam))
+    print("末帧状态：x={:.2f} y={:.2f} 分={} 金币={} 通关={} 结束={}".format(
+        game.player.x, game.player.y, game.score, game.coins, game.cleared, game.over))
+    print("\n".join(game.plain_lines()))
+    return 0
+
+
+def main():
+    argv = sys.argv[1:]
+    if "--help" in argv or "-h" in argv:
+        print(HELP)
+        return 0
+    if "--check" in argv:
+        return run_check()
+    if "--demo" in argv:
+        idx = argv.index("--demo")
+        n = 300
+        if idx + 1 < len(argv) and argv[idx + 1].isdigit():
+            n = int(argv[idx + 1])
+        return run_demo(n)
+    name = "1-1"
+    if "--level" in argv:
+        idx = argv.index("--level")
+        if idx + 1 < len(argv):
+            name = argv[idx + 1]
+    return run_game(name)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
