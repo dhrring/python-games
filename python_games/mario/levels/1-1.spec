@@ -1,5 +1,6 @@
 ; 世界 1-1 关卡描述
 ; 指令格式：fill <字符> <列范围> <行范围> / tile 同上 / stair <字符> <起始列> <级数> <底行> / pole <字符> <列> <行范围> / spawn <列> <行>
+; K 为乌龟出生点
 ; 字符 _ 表示清空
 fill # 0-209 13-14
 fill _ 96-98 13-14
@@ -17,6 +18,9 @@ tile o 67 7
 tile G 24 12
 tile G 35 12
 tile G 47 12
+tile K 45 12
+tile K 78 12
+tile K 112 12
 tile G 72 12
 tile G 88 12
 tile G 108 12
