@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.1.1 —— 纯标准库、单文件引擎。
+终端马里奥 v0.2.0 —— 纯标准库、单文件引擎。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -47,6 +47,8 @@ SPAWN = "P"
 FLAG = "F"
 MUSH_BLOCK = "!"
 ENEMY = "G"
+KOOPA = "K"
+SHELL_SPEED = 6.5
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PLAT])
 
@@ -65,6 +67,8 @@ COLORS = {
     "W": "196",
     "g": "130",
     "m": "201",
+    "K": "120",
+    "s": "120",
 }
 
 
@@ -97,6 +101,9 @@ class Level:
                     row[c] = EMPTY
                 elif ch == ENEMY:
                     self.ent_specs.append(("goomba", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == KOOPA:
+                    self.ent_specs.append(("koopa", float(c), float(r)))
                     row[c] = EMPTY
                 elif ch == FLAG:
                     self.flag = (c, r)
@@ -136,13 +143,19 @@ def _span(tok):
 
 def build_rows(text):
     width = 210
-    rows = [[EMPTY] * width for _ in range(H)]
+    lines = []
     for raw in text.splitlines():
         line = raw.split(";")[0].strip()
-        if not line:
-            continue
-        parts = line.split()
+        if line:
+            lines.append(line.split())
+    for parts in lines:
+        if parts[0] == "width":
+            width = int(parts[1])
+    rows = [[EMPTY] * width for _ in range(H)]
+    for parts in lines:
         op = parts[0]
+        if op == "width":
+            continue
         if op in ("fill", "tile"):
             ch = parts[1]
             if ch == "_":
@@ -195,9 +208,24 @@ class Entity:
         self.w = 0.8
         self.h = 0.9
         self.vx = 1.7 if kind == "goomba" else 1.5
+        if kind == "koopa":
+            self.vx = 1.2
         self.vy = 0.0
         self.alive = True
         self.on_ground = False
+        self.state = "walk"
+
+    def to_shell(self):
+        if self.state == "shell":
+            return
+        self.state = "shell"
+        self.y += 0.9 - 0.55
+        self.h = 0.55
+        self.vx = 0.0
+
+    def kick(self, from_x):
+        self.state = "slide"
+        self.vx = SHELL_SPEED if self.x > from_x else -SHELL_SPEED
 
     def _rows(self):
         return range(int(math.floor(self.y + 1e-6)),
@@ -432,20 +460,48 @@ class Game:
             if not e.alive:
                 continue
             e.move(self.level, dt)
+            if e.kind == "koopa" and e.state == "slide":
+                for o in self.entities:
+                    if o is e or not o.alive or o.kind != "goomba":
+                        continue
+                    if overlapping(e, o):
+                        o.alive = False
+                        self.score += 100
             if not overlapping(p, e):
                 continue
+            stomp = p.vy > 1.0 and (p.y + p.h) - e.y < 0.9
             if e.kind == "mushroom":
                 e.alive = False
                 p.grow()
                 self.score += 200
                 continue
             if e.kind == "goomba":
-                if p.vy > 1.0 and (p.y + p.h) - e.y < 0.9:
+                if stomp:
                     e.alive = False
                     self.score += 100
                     p.vy = -9.0
                 else:
                     self.hurt()
+                continue
+            if e.kind == "koopa":
+                if e.state == "walk":
+                    if stomp:
+                        e.to_shell()
+                        self.score += 100
+                        p.vy = -9.0
+                    else:
+                        self.hurt()
+                elif e.state == "shell":
+                    e.kick(p.x)
+                    if stomp:
+                        p.vy = -9.0
+                else:
+                    if stomp:
+                        e.to_shell()
+                        self.score += 100
+                        p.vy = -9.0
+                    else:
+                        self.hurt()
 
     def step(self, keys, dt=DT):
         if self.over or self.cleared:
@@ -487,8 +543,14 @@ class Game:
                     grid[row][col + 1] = ch
 
         for e in self.entities:
-            if e.alive:
-                paint(e.x, e.y, "g" if e.kind == "goomba" else "m", True)
+            if not e.alive:
+                continue
+            if e.kind == "goomba":
+                paint(e.x, e.y, "g", True)
+            elif e.kind == "mushroom":
+                paint(e.x, e.y, "m", True)
+            elif e.kind == "koopa":
+                paint(e.x, e.y, "K" if e.state == "walk" else "s", True)
         p = self.player
         rows = list(p._rows())
         for r in rows:
@@ -580,7 +642,7 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.1.1  操作说明
+终端马里奥 v0.2.0  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
@@ -779,12 +841,72 @@ def run_check():
     g15.hurt()
     check(g15.player.big is False and g15.lives == 3, "变大挨打只掉形态不掉命")
 
+    lv16 = load_level("1-2")
+    check(lv16.width == 140, "1-2 宽度 140")
+    check(lv16.flag is not None, "1-2 存在旗杆")
+    check(len([s for s in lv16.ent_specs if s[0] == "koopa"]) >= 4, "1-2 至少 4 只乌龟")
+
+    lv17 = load_level("1-1")
+    g17 = Game(lv17)
+    check(len([e for e in g17.entities if e.kind == "koopa"]) >= 3, "1-1 同时放入 3 只乌龟")
+
+    g18 = Game(load_level("1-2"))
+    g18.entities = [Entity("koopa", 20.0, 12.0)]
+    g18.player.x = 20.02
+    g18.player.y = 10.2
+    g18.player.vy = 6.0
+    for _ in range(10):
+        g18.step(set())
+    check(g18.entities[0].state == "shell", "踩乌龟后缩成龟壳")
+    check(abs(g18.entities[0].h - 0.55) < 0.01, "龟壳高度 0.55")
+    check(g18.lives == 3, "踩乌龟不掉命")
+
+    g19 = Game(load_level("1-2"))
+    g19.entities = [Entity("koopa", 30.0, 12.0)]
+    g19.entities[0].to_shell()
+    g19.player.x = 29.0
+    g19.player.y = 12.0
+    for _ in range(20):
+        g19.step(set("d"))
+    check(g19.entities[0].state == "slide" and g19.entities[0].vx > 0, "从左侧碰壳，壳被踢向右")
+
+    g20 = Game(load_level("1-2"))
+    sh = Entity("koopa", 38.0, 12.0)
+    sh.to_shell()
+    sh.kick(2.0)
+    g20.entities = [sh] + [Entity("goomba", float(x), 12.0) for x in (40, 41, 42)]
+    g20.player.x = 2.0
+    score0 = g20.score
+    for _ in range(40):
+        g20.step(set())
+    dead = sum(1 for e in g20.entities if e.kind == "goomba" and not e.alive)
+    check(dead == 3, "滑行龟壳连撞三只板栗仔（实测 {} 只）".format(dead))
+    check(g20.score == score0 + 300, "连撞三只各加 100 分")
+
+    g21 = Game(load_level("1-2"))
+    shell21 = Entity("koopa", 30.0, 12.0)
+    shell21.to_shell()
+    shell21.kick(2.0)
+    shell21.y = 12.0
+    shell21.x = 30.0
+    g21.entities = [shell21]
+    g21.player.x = 30.1
+    g21.player.y = 11.4
+    g21.player.vy = 6.0
+    for _ in range(6):
+        g21.step(set())
+    check(g21.entities[0].state == "shell" and g21.entities[0].vx == 0.0, "踩住滑行的龟壳让它停下")
+
+    g22 = Game(load_level("1-2"))
+    lines22 = g22.plain_lines()
+    check(any("K" in ln for ln in lines22), "画面能画出乌龟")
+
     print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
     return 0 if bad == 0 else 1
 
 
-def run_demo(frames):
-    game = Game(load_level("1-1"))
+def run_demo(frames, name="1-1"):
+    game = Game(load_level(name))
     for i in range(frames):
         keys = set("D")
         if i % 45 < 8:
@@ -807,17 +929,17 @@ def main():
         return 0
     if "--check" in argv:
         return run_check()
-    if "--demo" in argv:
-        idx = argv.index("--demo")
-        n = 300
-        if idx + 1 < len(argv) and argv[idx + 1].isdigit():
-            n = int(argv[idx + 1])
-        return run_demo(n)
     name = "1-1"
     if "--level" in argv:
         idx = argv.index("--level")
         if idx + 1 < len(argv):
             name = argv[idx + 1]
+    if "--demo" in argv:
+        idx = argv.index("--demo")
+        n = 300
+        if idx + 1 < len(argv) and argv[idx + 1].isdigit():
+            n = int(argv[idx + 1])
+        return run_demo(n, name)
     return run_game(name)
 
 
