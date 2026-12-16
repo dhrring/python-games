@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.2.0 —— 纯标准库、单文件引擎。
+终端马里奥 v0.3.0 —— 纯标准库、单文件引擎。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -9,7 +9,8 @@
     python3 马里奥.py --demo 300   无交互跑 300 帧，打印状态
     python3 马里奥.py --help       看操作说明
 
-操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，q 退出。
+操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，
+      s 在亮绿色水管上向钻入（传送），q 退出。
 """
 
 import math
@@ -49,8 +50,10 @@ MUSH_BLOCK = "!"
 ENEMY = "G"
 KOOPA = "K"
 SHELL_SPEED = 6.5
+PIPE_IN = "U"        # 可钻入的水管（座落它的顶部按 s 传送）
+HIDDEN = "h"         # 隐藏砖块：看不见也踩不住，只有从下往上顶才会现形
 
-SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PLAT])
+SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT])
 
 COLORS = {
     "#": "94",
@@ -69,6 +72,7 @@ COLORS = {
     "m": "201",
     "K": "120",
     "s": "120",
+    "U": "46",
 }
 
 
@@ -81,9 +85,10 @@ def clamp(v, lo, hi):
 
 
 class Level:
-    def __init__(self, name, text):
+    def __init__(self, name, text, warps=None):
         rows = [list(line) for line in text.splitlines()]
         self.name = name
+        self.warps = dict(warps or {})
         self.rows = rows
         self.width = max(len(r) for r in rows) if rows else 0
         for r in self.rows:
@@ -143,6 +148,7 @@ def _span(tok):
 
 def build_rows(text):
     width = 210
+    warps = {}
     lines = []
     for raw in text.splitlines():
         line = raw.split(";")[0].strip()
@@ -186,14 +192,22 @@ def build_rows(text):
             col = int(parts[1])
             row = int(parts[2])
             rows[row][col] = SPAWN
-    return ["".join(r) for r in rows]
+        elif op == "warp":
+            col = int(parts[1])
+            row = int(parts[2])
+            target = parts[3]
+            tx = int(parts[4])
+            ty = int(parts[5])
+            warps[(col, row)] = (target, tx, ty)
+    return ["".join(r) for r in rows], warps
 
 
 def load_level(name):
     spec = os.path.join(LEVEL_DIR, name + ".spec")
     if os.path.exists(spec):
         with open(spec, "r", encoding="utf-8") as f:
-            return Level(name, "\n".join(build_rows(f.read())))
+            rows, warps = build_rows(f.read())
+            return Level(name, "\n".join(rows), warps)
     path = os.path.join(LEVEL_DIR, name + ".txt")
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -382,6 +396,9 @@ class Player:
                 self.on_ground = True
         else:
             row = int(math.floor(self.y + 1e-6))
+            for c in cols:
+                if level.at(c, row) == HIDDEN:
+                    level.put(c, row, QBLOCK)
             hits = [c for c in cols if level.solid(c, row)]
             if hits:
                 self.y = row + 1 + 1e-6
@@ -405,6 +422,32 @@ class Game:
         self.player = None
         self.entities = []
         self.respawn()
+
+    def enter_level(self, name, tx, ty):
+        """换关（水管传送用）：保留分数、金币、命数与剩余时间。"""
+        lvl = load_level(name)
+        self.level = lvl
+        p = self.player
+        p.x = float(tx)
+        p.y = float(ty)
+        p.vx = 0.0
+        p.vy = 0.0
+        p.on_ground = False
+        p.coyote = 0.0
+        p.buffer = 0.0
+        self.entities = [Entity(k, x, y) for (k, x, y) in lvl.ent_specs]
+        self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
+        self.cleared = False
+
+    def try_warp(self):
+        p = self.player
+        col = int(math.floor(p.x + p.w * 0.5))
+        row = int(math.floor(p.y + p.h + 1e-6))
+        spec = self.level.warps.get((col, row))
+        if spec is None:
+            return False
+        self.enter_level(spec[0], spec[1], spec[2])
+        return True
 
     def respawn(self):
         self.player = Player(self.level.spawn[0], self.level.spawn[1])
@@ -509,6 +552,8 @@ class Game:
         self.frame += 1
         p = self.player
         p.update(self, keys, dt)
+        if p.on_ground and ("s" in keys or "S" in keys):
+            self.try_warp()
         self.handle_entities(dt)
         self.pickup_coins()
         self.time_left = max(0.0, self.time_left - dt)
@@ -531,6 +576,8 @@ class Game:
                 ch = self.level.at(gx + c, r)
                 if ch == POLE:
                     ch = PIPE
+                elif ch == HIDDEN:
+                    ch = EMPTY
                 row.append(ch)
             grid.append(row)
 
@@ -642,13 +689,15 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.2.0  操作说明
+终端马里奥 v0.3.0  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
 空格 或 w      跳跃（按住可连跳）
+s              站在亮绿色水管（U）顶上时按下，钻进去传送
 q              退出
-目标：踩扁板栗仔、撞问号块拿金币、吃蘑菇变大、抵达旗杆过关
+目标：踩扁板栗仔与乌龟、撞问号块拿金币、顶出隐藏砖、吃蘑菇变大、
+     钻水管进地下 1-3 抄近路、抵达旗杆过关
 """.strip()
 
 
@@ -666,7 +715,7 @@ def run_game(level_name):
         while True:
             start = time.time()
             chars = reader.poll()
-            keys = set(c for c in chars if c in "aAdDwW q")
+            keys = set(c for c in chars if c in "aAdDwWqSs ")
             if "q" in chars:
                 break
             game.step(keys)
@@ -900,6 +949,75 @@ def run_check():
     g22 = Game(load_level("1-2"))
     lines22 = g22.plain_lines()
     check(any("K" in ln for ln in lines22), "画面能画出乌龟")
+
+
+    lv23 = load_level("1-1")
+    has_u = any(PIPE_IN in "".join(r) for r in ["".join(row) for row in lv23.rows])
+    check(has_u, "1-1 存在可钻入水管 U")
+    check((30, 11) in lv23.warps, "1-1 的 U 管顶挂上了 warp 目标")
+
+    lv24 = load_level("1-3")
+    check(lv24.width == 120, "1-3 宽度 120")
+    check(len(lv24.warps) >= 2, "1-3 出口管有 warp 目标")
+    check(lv24.solid(10, 0) and lv24.solid(10, 1), "1-3 有砖砌天花板")
+
+    g25 = Game(load_level("1-1"))
+    g25.player.x = 30.1
+    g25.player.y = 10.05
+    g25.player.vy = 0.0
+    g25.step(set("s"))
+    check(g25.level.name == "1-3", "站在 U 管顶按 s 钻进地下 1-3")
+    check(abs(g25.player.x - 4.0) < 0.01, "传送落点在 1-3 第 4 列")
+
+    g26 = Game(load_level("1-1"))
+    g26.player.x = 30.1
+    g26.player.y = 10.05
+    g26.player.vy = 0.0
+    g26.step(set())
+    check(g26.level.name == "1-1", "不按 s 就不会传送（防止误触）")
+
+    g27 = Game(load_level("1-1"))
+    g27.score = 1234
+    g27.coins = 7
+    g27.player.x = 30.1
+    g27.player.y = 10.05
+    g27.player.vy = 0.0
+    g27.step(set("s"))
+    check(g27.score == 1234 and g27.coins == 7 and g27.lives == 3, "传送保留分数、金币与命数")
+
+    g28 = Game(load_level("1-3"))
+    g28.player.x = 108.1
+    g28.player.y = 10.05
+    g28.player.vy = 0.0
+    g28.step(set("s"))
+    check(g28.level.name == "1-1", "1-3 出口管钻回 1-1")
+    check(abs(g28.player.x - 132.0) < 0.01, "回到 1-1 的第 132 列")
+
+    lv29 = load_level("1-1")
+    check(not lv29.solid(71, 9), "隐藏砖块一开始不实心")
+    g29 = Game(lv29)
+    lines29 = g29.plain_lines()
+    check(not any("h" in ln for ln in lines29), "隐藏砖块画面上看不见")
+
+    lv30 = load_level("1-1")
+    g30 = Game(lv30)
+    g30.player.x = 71.1
+    g30.player.y = 12.0
+    g30.player.vy = -14.0
+    c0 = g30.coins
+    for _ in range(20):
+        g30.step(set())
+    check(lv30.at(71, 9) == USED, "顶到的隐藏砖现形并变成已用块")
+    check(g30.coins == c0 + 1, "顶出隐藏砖拿到 1 枚金币")
+
+    g31 = Game(load_level("1-3"))
+    for i in range(60):
+        keys = set("D")
+        if i % 30 < 6:
+            keys.add(" ")
+        g31.step(keys)
+    check(g31.level.name == "1-3" and not g31.over, "1-3 脚本跑 60 帧不崩")
+    check("1-3" in g31.hud(), "HUD 显示当前世界为 1-3")
 
     print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
     return 0 if bad == 0 else 1
