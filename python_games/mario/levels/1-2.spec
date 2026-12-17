@@ -16,7 +16,9 @@ tile o 62 8
 tile K 70 12
 tile G 76 12
 tile G 77 12
-tile | 88-89 11-12
+tile U 88-89 11-12        ; 亮绿水管：站上去按 s 钻入 1-4 火球走廊
+warp 88 11 1-4 4 11
+warp 89 11 1-4 4 11
 tile K 100 12
 tile B 108-110 9
 tile ? 112 9
