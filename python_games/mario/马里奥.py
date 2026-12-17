@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.3.0 —— 纯标准库、单文件引擎。
+终端马里奥 v0.4.0 —— 纯标准库、单文件引擎。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -10,7 +10,7 @@
     python3 马里奥.py --help       看操作说明
 
 操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，
-      s 在亮绿色水管上向钻入（传送），q 退出。
+      s 站在亮绿色水管上钻入（传送），f 发射火球（需先吃火焰花），q 退出。
 """
 
 import math
@@ -52,8 +52,14 @@ KOOPA = "K"
 SHELL_SPEED = 6.5
 PIPE_IN = "U"        # 可钻入的水管（座落它的顶部按 s 传送）
 HIDDEN = "h"         # 隐藏砖块：看不见也踩不住，只有从下往上顶才会现形
+FIRE_BLOCK = "*"     # 火焰花块：顶一下弹出火焰花
 
-SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT])
+FIRE_SPEED = 7.6     # 火球水平速度（格/秒）
+FIRE_LIFE = 2.6      # 火球存活时间（秒）
+FIRE_BOUNCE = 9.0    # 火球触地反弹初速
+FIRE_COOLDOWN = 0.35 # 两次发射的最小间隔（秒）
+
+SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK])
 
 COLORS = {
     "#": "94",
@@ -73,6 +79,9 @@ COLORS = {
     "K": "120",
     "s": "120",
     "U": "46",
+    "*": "220",
+    "@": "196",
+    "f": "202",
 }
 
 
@@ -298,6 +307,8 @@ class Player:
         self.coyote = 0.0
         self.buffer = 0.0
         self.big = False
+        self.fire = False
+        self.fire_cd = 0.0
         self.invuln = 0.0
         self.facing = 1
 
@@ -319,8 +330,15 @@ class Player:
         self.h = 1.6
         self.y -= 1.6 - 0.95
 
+    def become_fire(self):
+        """吃到火焰花：先保证变大，再进入火球形态。"""
+        if not self.big:
+            self.grow()
+        self.fire = True
+
     def update(self, game, keys, dt):
         self.invuln = max(0.0, self.invuln - dt)
+        self.fire_cd = max(0.0, self.fire_cd - dt)
         left = ("a" in keys) or ("A" in keys)
         right = ("d" in keys) or ("D" in keys)
         running = ("A" in keys) or ("D" in keys)
@@ -407,6 +425,65 @@ class Player:
                     game.bump(row, c)
 
 
+class Fireball:
+    """火球：水平飞行、落地反弹、撞墙消失，打到敌人即消灭对方。"""
+
+    def __init__(self, x, y, direction):
+        self.kind = "fire"
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.5
+        self.h = 0.5
+        self.vx = FIRE_SPEED if direction >= 0 else -FIRE_SPEED
+        self.vy = 2.0
+        self.alive = True
+        self.life = FIRE_LIFE
+        self.on_ground = False
+        self.state = "fly"
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        rows = self._rows()
+        if self.vx > 0:
+            col = int(math.floor(self.x + self.w - 1e-6))
+            if any(level.solid(col, r) for r in rows):
+                self.alive = False
+                return
+        else:
+            col = int(math.floor(self.x))
+            if any(level.solid(col, r) for r in rows):
+                self.alive = False
+                return
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row - self.h - 1e-6
+                self.vy = -FIRE_BOUNCE
+                self.on_ground = True
+        else:
+            row = int(math.floor(self.y + 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row + 1 + 1e-6
+                self.vy = 1.0
+        if self.y > H + 1:
+            self.alive = False
+
+
 class Game:
     def __init__(self, level, lives=3):
         self.level = level
@@ -463,6 +540,9 @@ class Game:
         elif ch == MUSH_BLOCK:
             self.level.put(col, row, USED)
             self.entities.append(Entity("mushroom", float(col), row - 0.95))
+        elif ch == FIRE_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Entity("flower", float(col), row - 0.95))
         elif ch == BRICK:
             if self.player and self.player.big:
                 self.level.put(col, row, EMPTY)
@@ -477,9 +557,23 @@ class Game:
                     self.coins += 1
                     self.score += 100
 
+    def throw_fireball(self):
+        """火球形态下按 f 发射：冷却未到或没吃花都不发射。"""
+        p = self.player
+        if not p.fire or p.fire_cd > 0.0:
+            return False
+        p.fire_cd = FIRE_COOLDOWN
+        fx = p.x + (p.w - 0.5) * (1 if p.facing > 0 else -1)
+        self.entities.append(Fireball(fx, p.y + p.h * 0.35, p.facing))
+        return True
+
     def hurt(self):
         p = self.player
         if p.invuln > 0:
+            return
+        if p.fire:
+            p.fire = False
+            p.invuln = 1.5
             return
         if p.big:
             p.big = False
@@ -502,6 +596,21 @@ class Game:
         for e in self.entities:
             if not e.alive:
                 continue
+            if e.kind == "fire":
+                e.update(self.level, dt)
+                if not e.alive:
+                    continue
+                for o in self.entities:
+                    if o is e or not o.alive:
+                        continue
+                    if o.kind not in ("goomba", "koopa"):
+                        continue
+                    if overlapping(e, o):
+                        e.alive = False
+                        o.alive = False
+                        self.score += 100
+                        break
+                continue
             e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
@@ -516,6 +625,11 @@ class Game:
             if e.kind == "mushroom":
                 e.alive = False
                 p.grow()
+                self.score += 200
+                continue
+            if e.kind == "flower":
+                e.alive = False
+                p.become_fire()
                 self.score += 200
                 continue
             if e.kind == "goomba":
@@ -554,6 +668,8 @@ class Game:
         p.update(self, keys, dt)
         if p.on_ground and ("s" in keys or "S" in keys):
             self.try_warp()
+        if "f" in keys or "F" in keys:
+            self.throw_fireball()
         self.handle_entities(dt)
         self.pickup_coins()
         self.time_left = max(0.0, self.time_left - dt)
@@ -598,6 +714,10 @@ class Game:
                 paint(e.x, e.y, "m", True)
             elif e.kind == "koopa":
                 paint(e.x, e.y, "K" if e.state == "walk" else "s", True)
+            elif e.kind == "flower":
+                paint(e.x, e.y, "f", True)
+            elif e.kind == "fire":
+                paint(e.x, e.y, "@", False)
         p = self.player
         rows = list(p._rows())
         for r in rows:
@@ -611,8 +731,10 @@ class Game:
         return ["".join(row) for row in grid]
 
     def hud(self):
-        return "分数 {:06d}   金币 x{:02d}   世界 {}   时间 {:03d}   命 x{}".format(
-            self.score, self.coins, self.level.name, int(self.time_left), self.lives)
+        p = self.player
+        form = "火" if (p and p.fire) else ("大" if (p and p.big) else "小")
+        return "分数 {:06d}   金币 x{:02d}   世界 {}   时间 {:03d}   命 x{}   形态 {}".format(
+            self.score, self.coins, self.level.name, int(self.time_left), self.lives, form)
 
     def colored_lines(self):
         lines = []
@@ -689,15 +811,16 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.3.0  操作说明
+终端马里奥 v0.4.0  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
 空格 或 w      跳跃（按住可连跳）
 s              站在亮绿色水管（U）顶上时按下，钻进去传送
+f              发射火球（要先吃到火焰花，间隔 0.35 秒一发）
 q              退出
 目标：踩扁板栗仔与乌龟、撞问号块拿金币、顶出隐藏砖、吃蘑菇变大、
-     钻水管进地下 1-3 抄近路、抵达旗杆过关
+     吃火焰花变火球形态、用火球远距离打敌人、钻水管抄近路、抵达旗杆过关
 """.strip()
 
 
@@ -715,7 +838,7 @@ def run_game(level_name):
         while True:
             start = time.time()
             chars = reader.poll()
-            keys = set(c for c in chars if c in "aAdDwWqSs ")
+            keys = set(c for c in chars if c in "aAdDwWqSs fF")
             if "q" in chars:
                 break
             game.step(keys)
@@ -1018,6 +1141,108 @@ def run_check():
         g31.step(keys)
     check(g31.level.name == "1-3" and not g31.over, "1-3 脚本跑 60 帧不崩")
     check("1-3" in g31.hud(), "HUD 显示当前世界为 1-3")
+
+    # ---- v0.4.0：火焰花、火球与 1-4 火球走廊 ----
+    lv32 = load_level("1-4")
+    check(lv32.width == 96, "1-4 宽度 96")
+    check(lv32.flag is not None, "1-4 存在旗杆")
+    check(any(FIRE_BLOCK in "".join(row) for row in lv32.rows), "1-4 摆有火焰花块")
+
+    lv33 = load_level("1-1")
+    check(any(FIRE_BLOCK in "".join(row) for row in lv33.rows), "1-1 也放了一朵火焰花块")
+
+    g34 = Game(load_level("1-4"))
+    g34.player.x = 12.2
+    g34.player.y = 9.55
+    g34.player.vy = -12.0
+    for _ in range(20):
+        g34.step(set())
+    check(len([e for e in g34.entities if e.kind == "flower"]) >= 1, "顶火焰花块弹出火焰花")
+
+    g35 = Game(load_level("1-1"))
+    g35.player.x = 20.4
+    g35.player.y = 12.2
+    g35.entities = [Entity("flower", 20.0, 11.6)]
+    score35 = g35.score
+    for _ in range(10):
+        g35.step(set())
+    check(g35.player.fire and g35.player.big, "吃到火焰花变成火球形态")
+    check(g35.score == score35 + 200, "吃火焰花加 200 分")
+
+    g36 = Game(load_level("1-1"))
+    for _ in range(5):
+        g36.step(set("f"))
+    check(len([e for e in g36.entities if e.kind == "fire"]) == 0, "没吃火焰花按 f 不出火球")
+
+    g37 = Game(load_level("1-2"))
+    g37.player.become_fire()
+    g37.step(set("f"))
+    fires37 = [e for e in g37.entities if e.kind == "fire"]
+    check(len(fires37) == 1 and fires37[0].vx > 0, "火球形态按 f 发出朝右的火球")
+    for _ in range(9):
+        g37.step(set("f"))
+    check(len([e for e in g37.entities if e.kind == "fire"]) == 1, "冷却 0.35 秒内连按只出一发")
+
+    g38 = Game(load_level("1-4"))
+    g38.player.become_fire()
+    g38.entities = [Entity("goomba", 20.0, 12.0)]
+    g38.player.x = 14.0
+    g38.player.y = 12.05
+    score38 = g38.score
+    for i in range(40):
+        g38.step(set("f") if i == 0 else set())
+    check(not g38.entities[0].alive, "火球打中板栗仔直接消灭")
+    check(g38.score == score38 + 100, "火球击杀加 100 分")
+
+    fb39 = Fireball(45.5, 10.5, 1)
+    lv39 = load_level("1-1")
+    for _ in range(22):
+        fb39.update(lv39, DT)
+    check(fb39.alive and fb39.y < 12.0, "火球落地后反弹升高")
+
+    g40 = Game(load_level("1-2"))
+    g40.player.become_fire()
+    g40.player.x = 84.0
+    g40.player.y = 12.05
+    g40.step(set("f"))
+    for _ in range(20):
+        g40.step(set())
+    fires40 = [e for e in g40.entities if e.kind == "fire"]
+    check(len(fires40) >= 1 and all(not e.alive for e in fires40), "火球撞到水管即消失")
+
+    fb41 = Fireball(6.0, 12.5, 1)
+    lv41 = load_level("1-1")
+    for _ in range(120):
+        fb41.update(lv41, DT)
+    check(not fb41.alive, "火球存活 2.6 秒后自动消失")
+
+    g42 = Game(load_level("1-1"))
+    g42.player.become_fire()
+    g42.hurt()
+    check(not g42.player.fire and g42.player.big and g42.lives == 3,
+          "火球形态挨打掉回大号状态，不掉命")
+
+    g43 = Game(load_level("1-2"))
+    g43.player.x = 88.1
+    g43.player.y = 10.05
+    g43.step(set("s"))
+    check(g43.level.name == "1-4", "1-2 的亮绿水管通向 1-4")
+
+    g44 = Game(load_level("1-4"))
+    for i in range(60):
+        keys = set("D")
+        if i % 30 < 6:
+            keys.add(" ")
+        g44.step(keys)
+    check(g44.level.name == "1-4" and not g44.over, "1-4 脚本跑 60 帧不崩")
+    check("1-4" in g44.hud(), "HUD 显示当前世界为 1-4")
+
+    g45 = Game(load_level("1-4"))
+    g45.player.become_fire()
+    g45.step(set("f"))
+    for _ in range(6):
+        g45.step(set())
+    check(any("@" in ln for ln in g45.plain_lines()), "画面能画出飞行中的火球")
 
     print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
     return 0 if bad == 0 else 1
