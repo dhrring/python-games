@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.4.0 —— 纯标准库、单文件引擎。
+终端马里奥 v0.5.0 —— 纯标准库、单文件引擎。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -11,6 +11,7 @@
 
 操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，
       s 站在亮绿色水管上钻入（传送），f 发射火球（需先吃火焰花），q 退出。
+      升降台会自动上下往复，站上去就会被带着走，可在上面起跳换台。
 """
 
 import math
@@ -59,6 +60,9 @@ FIRE_LIFE = 2.6      # 火球存活时间（秒）
 FIRE_BOUNCE = 9.0    # 火球触地反弹初速
 FIRE_COOLDOWN = 0.35 # 两次发射的最小间隔（秒）
 
+LIFT_W = 5.0         # 升降台宽度（格）
+LIFT_H = 0.5         # 升降台本体厚度（格），只是薄薄一层，单向可踩
+
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK])
 
 COLORS = {
@@ -94,10 +98,11 @@ def clamp(v, lo, hi):
 
 
 class Level:
-    def __init__(self, name, text, warps=None):
+    def __init__(self, name, text, warps=None, lifts=None):
         rows = [list(line) for line in text.splitlines()]
         self.name = name
         self.warps = dict(warps or {})
+        self.lift_specs = list(lifts or [])
         self.rows = rows
         self.width = max(len(r) for r in rows) if rows else 0
         for r in self.rows:
@@ -158,6 +163,7 @@ def _span(tok):
 def build_rows(text):
     width = 210
     warps = {}
+    lifts = []
     lines = []
     for raw in text.splitlines():
         line = raw.split(";")[0].strip()
@@ -208,15 +214,23 @@ def build_rows(text):
             tx = int(parts[4])
             ty = int(parts[5])
             warps[(col, row)] = (target, tx, ty)
-    return ["".join(r) for r in rows], warps
+        elif op == "lift":
+            # lift <列> <最高行> <最低行> <周期秒> [相位]
+            col = int(parts[1])
+            top = int(parts[2])
+            bottom = int(parts[3])
+            period = float(parts[4])
+            phase = float(parts[5]) if len(parts) > 5 else 0.0
+            lifts.append((col, top, bottom, period, phase))
+    return ["".join(r) for r in rows], warps, lifts
 
 
 def load_level(name):
     spec = os.path.join(LEVEL_DIR, name + ".spec")
     if os.path.exists(spec):
         with open(spec, "r", encoding="utf-8") as f:
-            rows, warps = build_rows(f.read())
-            return Level(name, "\n".join(rows), warps)
+            rows, warps, lifts = build_rows(f.read())
+            return Level(name, "\n".join(rows), warps, lifts)
     path = os.path.join(LEVEL_DIR, name + ".txt")
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -311,6 +325,7 @@ class Player:
         self.fire_cd = 0.0
         self.invuln = 0.0
         self.facing = 1
+        self.riding = None      # 脚下踩着的升降台（None 表示踩在地面或空中）
 
     def _rows(self):
         return range(int(math.floor(self.y + 1e-6)),
@@ -339,6 +354,9 @@ class Player:
     def update(self, game, keys, dt):
         self.invuln = max(0.0, self.invuln - dt)
         self.fire_cd = max(0.0, self.fire_cd - dt)
+        if self.riding is not None and self.on_ground:
+            # 站在升降台上：跟着台面一起升降，不会被甩下来
+            self.y += self.riding.dy
         left = ("a" in keys) or ("A" in keys)
         right = ("d" in keys) or ("D" in keys)
         running = ("A" in keys) or ("D" in keys)
@@ -372,10 +390,13 @@ class Player:
             self.buffer = 0.0
             self.coyote = 0.0
             self.on_ground = False
+            self.riding = None
 
         self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
         self.on_ground = False
         self.move(game.level, game, dt)
+        if not self.on_ground:
+            self.riding = None
 
     def move(self, level, game, dt):
         dx = self.vx * dt
@@ -408,10 +429,19 @@ class Player:
         cols = self._cols()
         if dy > 0:
             row = int(math.floor(self.y + self.h - 1e-6))
+            bottom_prev = self.y + self.h - dy
             if any(level.solid(c, row) for c in cols):
                 self.y = row - self.h - 1e-6
                 self.vy = 0.0
                 self.on_ground = True
+                self.riding = None
+            else:
+                lift = game.landing_lift(self, bottom_prev)
+                if lift is not None:
+                    self.y = lift.y - self.h - 1e-6
+                    self.vy = 0.0
+                    self.on_ground = True
+                    self.riding = lift
         else:
             row = int(math.floor(self.y + 1e-6))
             for c in cols:
@@ -484,6 +514,43 @@ class Fireball:
             self.alive = False
 
 
+class Lift:
+    """升降台：在 top 与 bottom 两行之间按周期上下往复，踩上去会被带走。
+
+    top 是最高位置（y 较小），bottom 是最低位置（y 较大）；单向平台，
+    从下方跳上来可以穿过台面，只有下落时才会被接住。
+    """
+
+    kind = "lift"
+
+    def __init__(self, col, top, bottom, period, phase=0.0, width=LIFT_W):
+        self.x = float(col)
+        self.w = float(width)
+        self.h = LIFT_H
+        self.top = float(top)
+        self.bottom = float(bottom)
+        self.period = max(0.5, float(period))
+        self.t = (float(phase) % 1.0) * self.period
+        self.prev_y = self.top
+        self.y = self.pos_at(self.t)
+
+    def pos_at(self, t):
+        """三角波：匀速上、匀速下，到两端停不住也不会突然反向。"""
+        ph = (t / self.period) % 1.0
+        tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
+        return self.top + (self.bottom - self.top) * tri
+
+    def tick(self, dt):
+        self.prev_y = self.y
+        self.t += dt
+        self.y = self.pos_at(self.t)
+        return self.y - self.prev_y
+
+    @property
+    def dy(self):
+        return self.y - self.prev_y
+
+
 class Game:
     def __init__(self, level, lives=3):
         self.level = level
@@ -513,6 +580,7 @@ class Game:
         p.coyote = 0.0
         p.buffer = 0.0
         self.entities = [Entity(k, x, y) for (k, x, y) in lvl.ent_specs]
+        self.lifts = [Lift(*spec) for spec in lvl.lift_specs]
         self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
         self.cleared = False
 
@@ -529,7 +597,18 @@ class Game:
     def respawn(self):
         self.player = Player(self.level.spawn[0], self.level.spawn[1])
         self.entities = [Entity(k, x, y) for (k, x, y) in self.level.ent_specs]
+        self.lifts = [Lift(*spec) for spec in self.level.lift_specs]
         self.time_left = 320.0
+
+    def landing_lift(self, p, bottom_prev):
+        """下落时接住玩家的升降台：只在玩家从上方穿过台面那一刻算落地。"""
+        bottom_now = p.y + p.h
+        for lift in self.lifts:
+            if p.x + p.w <= lift.x + 1e-6 or lift.x + lift.w <= p.x + 1e-6:
+                continue
+            if bottom_prev <= lift.y + 0.05 and bottom_now >= lift.y:
+                return lift
+        return None
 
     def bump(self, row, col):
         ch = self.level.at(col, row)
@@ -665,6 +744,8 @@ class Game:
             return
         self.frame += 1
         p = self.player
+        for lift in self.lifts:
+            lift.tick(dt)
         p.update(self, keys, dt)
         if p.on_ground and ("s" in keys or "S" in keys):
             self.try_warp()
@@ -704,6 +785,13 @@ class Game:
                 grid[row][col] = ch
                 if wide and 0 <= col + 1 < W:
                     grid[row][col + 1] = ch
+
+        for lift in self.lifts:
+            row = int(math.floor(lift.y))
+            col = int(math.floor(lift.x)) - gx
+            for k in range(int(round(lift.w))):
+                if 0 <= row < H and 0 <= col + k < W:
+                    grid[row][col + k] = PLAT
 
         for e in self.entities:
             if not e.alive:
@@ -811,7 +899,7 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.4.0  操作说明
+终端马里奥 v0.5.0  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
@@ -819,8 +907,11 @@ A / D          按住 Shift 输入大写，即奔跑
 s              站在亮绿色水管（U）顶上时按下，钻进去传送
 f              发射火球（要先吃到火焰花，间隔 0.35 秒一发）
 q              退出
+升降台          绿色横条，会自动上下往复；踩上去就会跟着走，
+                从下方跳上来可以穿过台面，只在落下时被接住
 目标：踩扁板栗仔与乌龟、撞问号块拿金币、顶出隐藏砖、吃蘑菇变大、
-     吃火焰花变火球形态、用火球远距离打敌人、钻水管抄近路、抵达旗杆过关
+     吃火焰花变火球形态、用火球远距离打敌人、钻水管抄近路、
+     踩升降台跨过深渊、抵达旗杆过关
 """.strip()
 
 
@@ -1243,6 +1334,91 @@ def run_check():
     for _ in range(6):
         g45.step(set())
     check(any("@" in ln for ln in g45.plain_lines()), "画面能画出飞行中的火球")
+
+    # ---- v0.5.0：升降台与 1-5 空中升降梯 ----
+    lv46 = load_level("1-5")
+    check(lv46.width == 110, "1-5 宽度 110")
+    check(lv46.flag is not None, "1-5 存在旗杆")
+    check(len(lv46.lift_specs) >= 4, "1-5 摆有 4 台以上升降台")
+    check(not lv46.solid(35, 13) and not lv46.solid(60, 13) and not lv46.solid(88, 13),
+          "1-5 三处深渊都没有地面")
+    check(not lv46.solid(35, 12), "升降台不是关卡实体（画面外不影响碰撞）")
+    check(len(load_level("1-1").lift_specs) == 0, "旧关卡 1-1 没有升降台")
+
+    lf47 = Lift(10, 6, 12, 4.0)
+    check(abs(lf47.y - 6.0) < 0.01, "升降台从最高点出发")
+    lf47.tick(2.0)
+    check(abs(lf47.y - 12.0) < 0.01, "升降台 2 秒后走到最低点")
+    lf47.tick(2.0)
+    check(abs(lf47.y - 6.0) < 0.01, "再过 2 秒回到最高点")
+
+    g48 = Game(load_level("1-5"))
+    g48.player.x = 35.0
+    g48.player.y = 6.0
+    for _ in range(45):
+        g48.step(set())
+    check(g48.player.riding is not None and g48.player.on_ground, "从空中落下站上升降台")
+    y48 = g48.player.y
+    for _ in range(30):
+        g48.step(set())
+    lift48 = g48.player.riding
+    check(lift48 is not None and abs(g48.player.y - (lift48.y - g48.player.h)) < 0.05,
+          "站在升降台上一秒不差地贴着台面")
+    check(abs(g48.player.y - y48) > 0.2, "被升降台带着走了（高度变化 {:.2f}）".format(abs(g48.player.y - y48)))
+    check(g48.lives == 3, "被升降台带着走不会掉命")
+
+    g49 = Game(load_level("1-5"))
+    g49.lifts = [Lift(35, 11, 11, 4.0)]
+    g49.player.x = 35.2
+    g49.player.y = 12.0
+    g49.player.on_ground = True
+    for i in range(40):
+        g49.step(set(" ") if i == 0 else set())
+    check(g49.player.riding is not None and abs(g49.player.y + g49.player.h - 11.0) < 0.06,
+          "从下方跳起能穿过台面，落下时被接住")
+
+    g50 = Game(load_level("1-5"))
+    g50.player.x = 20.0
+    g50.player.y = 12.05
+    drive(g50, set("d"), 130)
+    check(g50.lives == 2, "跑出地面掉进深渊扣一条命")
+
+    g51 = Game(load_level("1-4"))
+    g51.player.x = 66.1
+    g51.player.y = 10.05
+    g51.step(set("s"))
+    check(g51.level.name == "1-5", "1-4 的亮绿水管通向 1-5")
+
+    g52 = Game(load_level("1-5"))
+    check(any("=" in ln for ln in g52.plain_lines()), "画面能画出升降台")
+
+    g53 = Game(load_level("1-5"))
+    for i in range(90):
+        keys = set("D")
+        if i % 30 < 5:
+            keys.add(" ")
+        g53.step(keys)
+    check("1-5" in g53.hud() and not g53.over, "1-5 脚本跑 90 帧不崩")
+
+    g54 = Game(load_level("1-5"))
+    crossed = False
+    for i in range(1200):
+        p = g54.player
+        keys = set("D")
+        if p.on_ground:
+            row = int(math.floor(p.y + p.h + 0.02))
+            ahead = p.x + p.w + 0.7
+            support = g54.level.solid(int(ahead), row)
+            for lf in g54.lifts:
+                if lf.x - 0.2 <= ahead <= lf.x + lf.w and abs(lf.y - row) < 1.3:
+                    support = True
+            if (not support) or p.vx < 1.0:
+                keys.add(" ")
+        g54.step(keys)
+        if g54.cleared or g54.over:
+            crossed = g54.cleared
+            break
+    check(crossed and g54.lives == 3, "自动脚本踩着升降台跨过三处深渊并通关")
 
     print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
     return 0 if bad == 0 else 1
