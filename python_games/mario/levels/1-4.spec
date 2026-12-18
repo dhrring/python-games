@@ -21,6 +21,9 @@ tile K 62 12
 tile B 70-72 9
 tile h 73 9
 tile * 74 9
+tile U 66-67 11-12        ; 亮绿水管：站上去按 s 钻入 1-5 空中升降梯
+warp 66 11 1-5 3 11
+warp 67 11 1-5 3 11
 stair # 78 3 12
 tile G 84 12
 tile G 85 12
