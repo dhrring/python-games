@@ -14,6 +14,9 @@
       升降台会自动上下往复，站上去就会被带着走，可在上面起跳换台。
       掉进蓝色的水里会切到游泳状态：速度变慢、下沉变缓，连按空格 / w
       蹬水往上浮；水面上的空气区照常跳跃。鱼（> ）在水里上下起伏游动。
+
+自检用例放在同级目录的 自检.py（--check 自动加载），引擎主体仍是单文件、
+零第三方依赖，拷 马里奥.py + levels/ 就能直接跑。
 """
 
 import math
@@ -1100,3 +1103,51 @@ def run_game(level_name):
 def drive(game, keys, frames, dt=DT):
     for _ in range(frames):
         game.step(keys, dt)
+
+
+def run_check():
+    """自检用例放在同级 自检.py 里：--check 行为不变，引擎主体仍是单文件。"""
+    from 自检 import run
+    return run(sys.modules[__name__])
+
+
+def run_demo(frames, name="1-1"):
+    game = Game(load_level(name))
+    for i in range(frames):
+        keys = set("D")
+        if i % 45 < 8:
+            keys.add(" ")
+        game.step(keys)
+        if i % 60 == 59:
+            print("frame {:3d}  x={:.2f} y={:.2f} vx={:.2f} 分={} 金币={} 命={} 镜头={:.0f}".format(
+                i + 1, game.player.x, game.player.y, game.player.vx,
+                game.score, game.coins, game.lives, game.cam))
+    print("末帧状态：x={:.2f} y={:.2f} 分={} 金币={} 通关={} 结束={}".format(
+        game.player.x, game.player.y, game.score, game.coins, game.cleared, game.over))
+    print("\n".join(game.plain_lines()))
+    return 0
+
+
+def main():
+    argv = sys.argv[1:]
+    if "--help" in argv or "-h" in argv:
+        print(HELP)
+        return 0
+    if "--check" in argv:
+        return run_check()
+    name = "1-1"
+    if "--level" in argv:
+        idx = argv.index("--level")
+        if idx + 1 < len(argv):
+            name = argv[idx + 1]
+    if "--demo" in argv:
+        idx = argv.index("--demo")
+        n = 300
+        if idx + 1 < len(argv) and argv[idx + 1].isdigit():
+            n = int(argv[idx + 1])
+        return run_demo(n, name)
+    return run_game(name)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
