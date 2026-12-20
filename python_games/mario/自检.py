@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
 """终端马里奥的自检用例集（python3 马里奥.py --check 时由引擎加载）。
 
-从引擎里拆出来单独维护：测试用例会一直变长，而引擎主体保持单文件、零依赖。
+从引擎里拆出来单独维护：测试用例会一直变长，而引擎主体保持单入口、零依赖。
 用例里引用的引擎符号由 run() 从传入的引擎模块统一注入，正文写法与原先完全一致。
 """
 
 import math
 
 
-NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "drive", "clamp",
+NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "BossFire", "drive", "clamp",
          "H", "W", "DT", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
-         "WALK_MAX", "RUN_MAX", "FALL_MAX_W", "WATER_DRAG", "FISH_RANGE", "FISH_AMP")
+         "WALK_MAX", "RUN_MAX", "FALL_MAX_W", "WATER_DRAG", "FISH_RANGE", "FISH_AMP",
+         "BOSS", "BOSS_HP", "BOSS_H", "BOSS_HIT_SCORE", "BOSS_SCORE",
+         "CLOCK_BLOCK", "CLOCK_TIME", "ONEUP_COINS")
 
 
 def run(M):
@@ -608,6 +610,134 @@ def run(M):
             break
     check(cleared70 and g70.lives == 3, "自动脚本潜水绕过石柱、游完 1-6 并通关")
 
+    # ---- v0.7.0：库巴 Boss、时钟、1UP 与 1-7 城堡终局 ----
+    lv71 = load_level("1-7")
+    check(lv71.width == 80, "1-7 宽度 80")
+    check(lv71.flag is not None, "1-7 存在旗杆")
+    check(any(s[0] == "boss" for s in lv71.ent_specs), "1-7 放置了库巴")
+    check(not lv71.solid(25, 13) and lv71.solid(25, 11), "1-7 熔岩沟上空架着薄桥")
+    check(any(CLOCK_BLOCK in "".join(r) for r in lv71.rows), "1-7 摆有时钟块")
+    check(all(WATER not in "".join(r) for r in lv71.rows), "1-7 没有水格")
+
+    g72 = Game(load_level("1-7"))
+    boss72 = [e for e in g72.entities if e.kind == "boss"][0]
+    check(boss72.hp == BOSS_HP, "库巴初始 5 点血")
+    check(abs(boss72.h - BOSS_H) < 0.01, "库巴两格高")
+    y72 = boss72.y
+    for _ in range(60):
+        g72.step(set())
+    check(abs(boss72.y + boss72.h - 13.0) < 0.05, "库巴站在地板上不会掉下去")
+    check(abs(boss72.y - y72) < 0.05, "库巴没有穿地板也没有上浮")
+
+    g73 = Game(load_level("1-7"))
+    boss73 = Entity("boss", 40.0, 11.0)
+    g73.entities = [boss73]
+    g73.player.x = 34.0
+    g73.player.y = 12.05
+    shots73 = 0
+    for _ in range(200):
+        g73.step(set())
+        shots73 = max(shots73, len([e for e in g73.entities if e.kind == "bossfire"]))
+    check(shots73 >= 1, "库巴会朝玩家吐火球")
+
+    bf74 = BossFire(30.0, 11.0, 1)
+    g74 = Game(load_level("1-7"))
+    g74.entities = [bf74]
+    g74.player.x = 31.3
+    g74.player.y = 12.05
+    for _ in range(8):
+        g74.step(set())
+    check(g74.lives == 2, "库巴的火球打到玩家会掉一条命")
+
+    g75 = Game(load_level("1-7"))
+    boss75 = Entity("boss", 40.0, 11.0)
+    boss75.vx = 0.0
+    g75.entities = [boss75]
+    g75.player.become_fire()
+    g75.player.x = 35.0
+    g75.player.y = 12.05
+    s75 = g75.score
+    for i in range(40):
+        g75.step(set("f") if i == 0 else set())
+    check(boss75.hp == BOSS_HP - 1, "火球打中库巴扣 1 点血")
+    check(g75.score >= s75 + BOSS_HIT_SCORE, "打中库巴加 200 分")
+
+    g76 = Game(load_level("1-7"))
+    boss76 = Entity("boss", 40.0, 11.0)
+    boss76.vx = 0.0
+    g76.entities = [boss76]
+    g76.player.x = 40.0
+    g76.player.y = 9.0
+    g76.player.vy = 6.0
+    for _ in range(10):
+        g76.step(set())
+    check(boss76.hp == BOSS_HP - 1, "从上方踩库巴扣 1 点血")
+    check(g76.lives == 3, "踩库巴不掉命")
+
+    boss77 = Entity("boss", 40.0, 11.0)
+    killed77 = False
+    for _ in range(BOSS_HP):
+        boss77.hit_cd = 0.0
+        killed77 = boss77.hit()
+    check(killed77 and not boss77.alive and boss77.hp <= 0, "打满 5 下库巴倒下")
+
+    g78 = Game(load_level("1-7"))
+    g78.player.x = 76.0
+    g78.step(set())
+    check(not g78.cleared and "库巴" in g78.message, "库巴没倒下时旗杆升不起来")
+    for e in g78.entities:
+        if e.kind == "boss":
+            e.alive = False
+    g78.step(set())
+    check(g78.cleared, "库巴倒下后到旗杆即通关")
+    check(not Game(load_level("1-1")).has_live_boss(), "旧关卡没有 Boss，旗杆判定不变")
+
+    lv80 = load_level("1-7")
+    g80 = Game(lv80)
+    g80.bump(9, 14)
+    check(lv80.at(14, 9) == USED, "顶时钟块后变成已用方块")
+    check(len([e for e in g80.entities if e.kind == "clock"]) == 1, "顶时钟块掉出一只时钟")
+
+    g81 = Game(load_level("1-7"))
+    g81.entities = [Entity("clock", 20.0, 11.5)]
+    g81.player.x = 20.0
+    g81.player.y = 12.05
+    t81 = g81.time_left
+    s81 = g81.score
+    for _ in range(10):
+        g81.step(set())
+    check(g81.time_left >= t81 + CLOCK_TIME - 1.0, "吃到时钟时间 +50 秒")
+    check(g81.score >= s81 + 200, "吃到时钟额外加 200 分")
+
+    g82 = Game(load_level("1-1"))
+    g82.coins = ONEUP_COINS - 1
+    g82.lives = 3
+    g82.add_coin(1)
+    check(g82.lives == 4 and g82.coins == 0, "金币满 100 枚自动 1UP")
+    g83 = Game(load_level("1-1"))
+    g83.coins = 10
+    g83.add_coin(1)
+    check(g83.coins == 11 and g83.lives == 3, "没到 100 枚时不额外加命")
+
+    g84 = Game(load_level("1-6"))
+    g84.player.x = 89.5
+    g84.player.y = 11.5
+    g84.step(set("s"))
+    check(g84.level.name == "1-7", "1-6 水里按 s 潜进 1-7 城堡")
+
+    lines85 = Game(load_level("1-7")).plain_lines()
+    check(any(BOSS in ln for ln in lines85), "画面能画出库巴")
+    check(any(CLOCK_BLOCK in ln for ln in lines85), "画面能画出时钟块")
+    check("库巴 5/5" in Game(load_level("1-7")).hud(), "HUD 显示库巴血量 5/5")
+
+    g86 = Game(load_level("1-7"))
+    for i in range(90):
+        keys = set("D")
+        if i % 30 < 5:
+            keys.add(" ")
+        g86.step(keys)
+    check("1-7" in g86.hud() and g86.lives >= 0, "1-7 脚本跑 90 帧不崩")
 
     print("自检完成：{} 项 OK，{} 项 FAIL".format(ok, bad))
     return 0 if bad == 0 else 1
+
