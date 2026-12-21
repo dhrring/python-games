@@ -55,6 +55,15 @@ FIRE_COOLDOWN = 0.35 # 两次发射的最小间隔（秒）
 LIFT_W = 5.0         # 升降台宽度（格）
 LIFT_H = 0.5         # 升降台本体厚度（格），只是薄薄一层，单向可踩
 
+MOVER = "-"          # 横移台：沿一行左右平移，站上去会被带着横向走
+MOVER_W = 4.0        # 横移台默认宽度（格）
+MOVER_H = LIFT_H     # 和升降台一样的薄板，同样单向可踩
+PARA = "^"           # 飞行龟：在空中上下起伏地横向巡游，踩一下掉翅膀变普通乌龟
+PARA_AMP = 1.2       # 飞行龟起伏振幅（格）
+PARA_BOB = 2.0       # 飞行龟起伏频率（弧度/秒）
+PARA_RANGE = 2.0     # 飞行龟横向巡逻半径（格）
+PARA_SPEED = 1.0     # 飞行龟横向速度（格/秒）
+
 WATER = "~"          # 水格：不实心、可以穿过，身体泡在里面就切到游泳物理
 FISH = ">"           # 鱼（cheep）：沿水平方向来回巡游，同时上下起伏
 GRAVITY_W = 11.0     # 水中重力：只有陆地的三分之一左右，下沉很慢
@@ -113,6 +122,8 @@ COLORS = {
     "c": "231",
     "Z": "196",
     "b": "208",
+    "-": "46",
+    "^": "40",
 }
 
 
@@ -125,11 +136,12 @@ def clamp(v, lo, hi):
 
 
 class Level:
-    def __init__(self, name, text, warps=None, lifts=None):
+    def __init__(self, name, text, warps=None, lifts=None, movers=None):
         rows = [list(line) for line in text.splitlines()]
         self.name = name
         self.warps = dict(warps or {})
         self.lift_specs = list(lifts or [])
+        self.mover_specs = list(movers or [])
         self.rows = rows
         self.width = max(len(r) for r in rows) if rows else 0
         for r in self.rows:
@@ -155,6 +167,9 @@ class Level:
                     row[c] = EMPTY
                 elif ch == FISH:
                     self.ent_specs.append(("cheep", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == PARA:
+                    self.ent_specs.append(("para", float(c), float(r)))
                     row[c] = EMPTY
                 elif ch == BOSS:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
@@ -200,6 +215,7 @@ def build_rows(text):
     width = 210
     warps = {}
     lifts = []
+    movers = []
     lines = []
     for raw in text.splitlines():
         line = raw.split(";")[0].strip()
@@ -258,21 +274,30 @@ def build_rows(text):
             period = float(parts[4])
             phase = float(parts[5]) if len(parts) > 5 else 0.0
             lifts.append((col, top, bottom, period, phase))
+        elif op == "mover":
+            # mover <列> <行> <宽度> <往返格数> <周期秒> [相位]
+            col = int(parts[1])
+            row = int(parts[2])
+            wid = float(parts[3])
+            travel = float(parts[4])
+            period = float(parts[5])
+            phase = float(parts[6]) if len(parts) > 6 else 0.0
+            movers.append((col, row, wid, travel, period, phase))
         elif op == "fish":
             # fish <列> <行>  放一条鱼，它会在这一行上下起伏 ±1 格、左右巡游 ±3 格
             col = int(parts[1])
             row = int(parts[2])
             if 0 <= row < H and 0 <= col < width:
                 rows[row][col] = FISH
-    return ["".join(r) for r in rows], warps, lifts
+    return ["".join(r) for r in rows], warps, lifts, movers
 
 
 def load_level(name):
     spec = os.path.join(LEVEL_DIR, name + ".spec")
     if os.path.exists(spec):
         with open(spec, "r", encoding="utf-8") as f:
-            rows, warps, lifts = build_rows(f.read())
-            return Level(name, "\n".join(rows), warps, lifts)
+            rows, warps, lifts, movers = build_rows(f.read())
+            return Level(name, "\n".join(rows), warps, lifts, movers)
     path = os.path.join(LEVEL_DIR, name + ".txt")
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
@@ -304,6 +329,18 @@ class Entity:
             self.right_limit = float(x) + FISH_RANGE
             self.phase = float(x) * 0.35
             self.t = 0.0
+        elif kind == "para":
+            # 飞行龟：不吃重力，在空中上下起伏地来回飞，踩一下掉翅膀变普通乌龟
+            self.w = 0.85
+            self.h = 0.85
+            self.vx = PARA_SPEED
+            self.vy = 0.0
+            self.base_y = float(y)
+            self.left_limit = float(x) - PARA_RANGE
+            self.right_limit = float(x) + PARA_RANGE
+            self.phase = float(x) * 0.4
+            self.t = 0.0
+            self.wings = True
         elif kind == "boss":
             # 库巴：两格高、走得比板栗仔快一点，在自己那一片场地里来回走
             self.w = BOSS_W
@@ -393,6 +430,39 @@ class Entity:
         self.y = self.base_y + math.sin(self.phase + self.t * FISH_BOB) * FISH_AMP
         self.on_ground = False
 
+    def update_para(self, level, dt):
+        """飞行龟：到巡逻边界或撞墙就掉头，纵向跟着正弦起伏，完全不吃重力。"""
+        self.t += dt
+        self.x += self.vx * dt
+        rows = self._rows()
+        if self.vx > 0:
+            if self.x >= self.right_limit:
+                self.x = self.right_limit
+                self.vx = -abs(self.vx)
+            elif any(level.solid(int(math.floor(self.x + self.w - 1e-6)), r) for r in rows):
+                self.vx = -abs(self.vx)
+        else:
+            if self.x <= self.left_limit:
+                self.x = self.left_limit
+                self.vx = abs(self.vx)
+            elif any(level.solid(int(math.floor(self.x)), r) for r in rows):
+                self.vx = abs(self.vx)
+        self.y = self.base_y + math.sin(self.phase + self.t * PARA_BOB) * PARA_AMP
+        self.on_ground = False
+
+    def become_walker(self):
+        """飞行龟被踩：翅膀掉下来，就地变成一只普通乌龟（之后照常能缩壳、被踢）。"""
+        if not self.wings:
+            return
+        self.wings = False
+        self.kind = "koopa"
+        self.state = "walk"
+        self.w = 0.8
+        self.h = 0.9
+        self.vx = 1.2
+        self.vy = 0.0
+        self.on_ground = False
+
     def update_boss(self, level, dt):
         """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
         self.hit_cd = max(0.0, self.hit_cd - dt)
@@ -415,345 +485,3 @@ class Entity:
             self.alive = False
             return True
         return False
-
-
-class Player:
-    def __init__(self, x, y):
-        self.x = float(x)
-        self.y = float(y)
-        self.w = 0.72
-        self.h = 0.95
-        self.vx = 0.0
-        self.vy = 0.0
-        self.on_ground = False
-        self.coyote = 0.0
-        self.buffer = 0.0
-        self.big = False
-        self.fire = False
-        self.fire_cd = 0.0
-        self.invuln = 0.0
-        self.facing = 1
-        self.riding = None      # 脚下踩着的升降台（None 表示踩在地面或空中）
-        self.in_water = False   # 身体下半部分泡在水里
-        self.swim_cd = 0.0      # 蹬水冷却：两次上浮的最短间隔
-
-    def check_water(self, level):
-        """身体下半部分碰到水格就算在水中（只泡到脚尖时不算，避免刚出水面就变慢）。"""
-        if level is None:
-            return False
-        rows = range(int(math.floor(self.y + self.h * 0.5)),
-                     int(math.floor(self.y + self.h - 1e-6)) + 1)
-        for c in self._cols():
-            for r in rows:
-                if level.at(c, r) == WATER:
-                    return True
-        return False
-
-    def _rows(self):
-        return range(int(math.floor(self.y + 1e-6)),
-                     int(math.floor(self.y + self.h - 1e-6)) + 1)
-
-    def _cols(self):
-        return range(int(math.floor(self.x + 1e-6)),
-                     int(math.floor(self.x + self.w - 1e-6)) + 1)
-
-    def jump_vy(self):
-        return -(JUMP_BASE + JUMP_BONUS * abs(self.vx))
-
-    def grow(self):
-        if self.big:
-            return
-        self.big = True
-        self.h = 1.6
-        self.y -= 1.6 - 0.95
-
-    def become_fire(self):
-        """吃到火焰花：先保证变大，再进入火球形态。"""
-        if not self.big:
-            self.grow()
-        self.fire = True
-
-    def update(self, game, keys, dt):
-        self.invuln = max(0.0, self.invuln - dt)
-        self.fire_cd = max(0.0, self.fire_cd - dt)
-        self.swim_cd = max(0.0, self.swim_cd - dt)
-        if self.riding is not None and self.on_ground:
-            # 站在升降台上：跟着台面一起升降，不会被甩下来
-            self.y += self.riding.dy
-        in_water = self.check_water(game.level)
-        self.in_water = in_water
-        left = ("a" in keys) or ("A" in keys)
-        right = ("d" in keys) or ("D" in keys)
-        running = ("A" in keys) or ("D" in keys)
-        jump = (" " in keys) or ("w" in keys) or ("W" in keys)
-
-        if self.on_ground:
-            self.coyote = COYOTE
-        else:
-            self.coyote = max(0.0, self.coyote - dt)
-        if jump:
-            self.buffer = BUFFER
-        else:
-            self.buffer = max(0.0, self.buffer - dt)
-
-        maxv = RUN_MAX if running else WALK_MAX
-        rate = ACCEL if running else ACCEL * 0.75
-        if in_water:
-            # 水里划水：上限与加速度都打折，抠着走不快也刹不住
-            maxv *= WATER_DRAG
-            rate *= WATER_DRAG
-        if left != right:
-            self.facing = -1 if left else 1
-            self.vx += rate * self.facing * dt
-            self.vx = clamp(self.vx, -maxv, maxv)
-        else:
-            if abs(self.vx) <= FRICTION * dt:
-                self.vx = 0.0
-            else:
-                self.vx -= math.copysign(FRICTION * dt, self.vx)
-        if not running and abs(self.vx) > WALK_MAX:
-            self.vx -= math.copysign(min(FRICTION * dt, abs(self.vx) - WALK_MAX), self.vx)
-
-        if in_water:
-            # 水里没有“落地”这回事：按一次空格 / w 蹬一次水往上一冲
-            if jump and self.swim_cd <= 0.0:
-                self.vy = -SWIM_VY
-                self.swim_cd = SWIM_CD
-                self.riding = None
-        elif self.buffer > 0.0 and self.coyote > 0.0:
-            self.vy = self.jump_vy()
-            self.buffer = 0.0
-            self.coyote = 0.0
-            self.on_ground = False
-            self.riding = None
-
-        if in_water:
-            self.vy = min(FALL_MAX_W, self.vy + GRAVITY_W * dt)
-        else:
-            self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
-        self.on_ground = False
-        self.move(game.level, game, dt)
-        if not self.on_ground:
-            self.riding = None
-
-    def move(self, level, game, dt):
-        dx = self.vx * dt
-        dy = self.vy * dt
-        steps = max(1, int(math.ceil(max(abs(dx), abs(dy)) / 0.25)))
-        for _ in range(steps):
-            self._move_x(level, dx / steps)
-            self._move_y(level, game, dy / steps)
-
-    def _move_x(self, level, dx):
-        if dx == 0.0:
-            return
-        self.x += dx
-        rows = self._rows()
-        if dx > 0:
-            col = int(math.floor(self.x + self.w - 1e-6))
-            if any(level.solid(col, r) for r in rows):
-                self.x = col - self.w - 1e-6
-                self.vx = 0.0
-        else:
-            col = int(math.floor(self.x))
-            if any(level.solid(col, r) for r in rows):
-                self.x = col + 1 + 1e-6
-                self.vx = 0.0
-
-    def _move_y(self, level, game, dy):
-        if dy == 0.0:
-            return
-        self.y += dy
-        cols = self._cols()
-        if dy > 0:
-            row = int(math.floor(self.y + self.h - 1e-6))
-            bottom_prev = self.y + self.h - dy
-            if any(level.solid(c, row) for c in cols):
-                self.y = row - self.h - 1e-6
-                self.vy = 0.0
-                self.on_ground = True
-                self.riding = None
-            else:
-                lift = game.landing_lift(self, bottom_prev)
-                if lift is not None:
-                    self.y = lift.y - self.h - 1e-6
-                    self.vy = 0.0
-                    self.on_ground = True
-                    self.riding = lift
-        else:
-            row = int(math.floor(self.y + 1e-6))
-            for c in cols:
-                if level.at(c, row) == HIDDEN:
-                    level.put(c, row, QBLOCK)
-            hits = [c for c in cols if level.solid(c, row)]
-            if hits:
-                self.y = row + 1 + 1e-6
-                self.vy = 0.0
-                for c in hits:
-                    game.bump(row, c)
-
-
-class Fireball:
-    """火球：水平飞行、落地反弹、撞墙消失，打到敌人即消灭对方。"""
-
-    def __init__(self, x, y, direction):
-        self.kind = "fire"
-        self.x = float(x)
-        self.y = float(y)
-        self.w = 0.5
-        self.h = 0.5
-        self.vx = FIRE_SPEED if direction >= 0 else -FIRE_SPEED
-        self.vy = 2.0
-        self.alive = True
-        self.life = FIRE_LIFE
-        self.on_ground = False
-        self.state = "fly"
-
-    def _rows(self):
-        return range(int(math.floor(self.y + 1e-6)),
-                     int(math.floor(self.y + self.h - 1e-6)) + 1)
-
-    def _cols(self):
-        return range(int(math.floor(self.x + 1e-6)),
-                     int(math.floor(self.x + self.w - 1e-6)) + 1)
-
-    def in_water(self, level):
-        """火球自身所在格是不是水：水里下沉更慢，能贴着鱼群那一层飞。"""
-        for c in self._cols():
-            for r in self._rows():
-                if level.at(c, r) == WATER:
-                    return True
-        return False
-
-    def update(self, level, dt):
-        self.life -= dt
-        if self.life <= 0.0:
-            self.alive = False
-            return
-        wet = self.in_water(level)
-        self.x += self.vx * dt
-        rows = self._rows()
-        if self.vx > 0:
-            col = int(math.floor(self.x + self.w - 1e-6))
-            if any(level.solid(col, r) for r in rows):
-                self.alive = False
-                return
-        else:
-            col = int(math.floor(self.x))
-            if any(level.solid(col, r) for r in rows):
-                self.alive = False
-                return
-        if wet:
-            # 水里的火球不再下坠，贴着发射高度直线走，专门用来打鱼
-            self.vy = 0.0
-        else:
-            self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
-        self.y += self.vy * dt
-        cols = self._cols()
-        if self.vy > 0:
-            row = int(math.floor(self.y + self.h - 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.y = row - self.h - 1e-6
-                self.vy = -FIRE_BOUNCE
-                self.on_ground = True
-        else:
-            row = int(math.floor(self.y + 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.y = row + 1 + 1e-6
-                self.vy = 1.0
-        if self.y > H + 1:
-            self.alive = False
-
-
-class BossFire:
-    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就熄掉。"""
-
-    kind = "bossfire"
-
-    def __init__(self, x, y, direction):
-        self.x = float(x)
-        self.y = float(y)
-        self.w = 0.5
-        self.h = 0.5
-        self.vx = BOSS_FIRE_SPEED if direction >= 0 else -BOSS_FIRE_SPEED
-        self.vy = -2.0
-        self.alive = True
-        self.life = BOSS_FIRE_LIFE
-
-    def _rows(self):
-        return range(int(math.floor(self.y + 1e-6)),
-                     int(math.floor(self.y + self.h - 1e-6)) + 1)
-
-    def _cols(self):
-        return range(int(math.floor(self.x + 1e-6)),
-                     int(math.floor(self.x + self.w - 1e-6)) + 1)
-
-    def update(self, level, dt):
-        self.life -= dt
-        if self.life <= 0.0:
-            self.alive = False
-            return
-        self.x += self.vx * dt
-        rows = self._rows()
-        col = int(math.floor(self.x + self.w - 1e-6)) if self.vx > 0 else int(math.floor(self.x))
-        if any(level.solid(col, r) for r in rows):
-            self.alive = False
-            return
-        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
-        self.y += self.vy * dt
-        cols = self._cols()
-        row = int(math.floor(self.y + self.h - 1e-6)) if self.vy > 0 else int(math.floor(self.y + 1e-6))
-        if any(level.solid(c, row) for c in cols):
-            self.alive = False
-            return
-        if self.y > H + 1:
-            self.alive = False
-
-
-class Lift:
-    """升降台：在 top 与 bottom 两行之间按周期上下往复，踩上去会被带走。
-
-    top 是最高位置（y 较小），bottom 是最低位置（y 较大）；单向平台，
-    从下方跳上来可以穿过台面，只有下落时才会被接住。
-    """
-
-    kind = "lift"
-
-    def __init__(self, col, top, bottom, period, phase=0.0, width=LIFT_W):
-        self.x = float(col)
-        self.w = float(width)
-        self.h = LIFT_H
-        self.top = float(top)
-        self.bottom = float(bottom)
-        self.period = max(0.5, float(period))
-        self.t = (float(phase) % 1.0) * self.period
-        self.prev_y = self.top
-        self.y = self.pos_at(self.t)
-
-    def pos_at(self, t):
-        """三角波：匀速上、匀速下，到两端停不住也不会突然反向。"""
-        ph = (t / self.period) % 1.0
-        tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
-        return self.top + (self.bottom - self.top) * tri
-
-    def tick(self, dt):
-        self.prev_y = self.y
-        self.t += dt
-        self.y = self.pos_at(self.t)
-        return self.y - self.prev_y
-
-    @property
-    def dy(self):
-        return self.y - self.prev_y
-
-
-
-def overlapping(a, b):
-    ax, ay, aw, ah = a.x, a.y, a.w, a.h
-    bx, by, bw, bh = b.x, b.y, b.w, b.h
-    if ax + aw <= bx or bx + bw <= ax:
-        return False
-    if ay + ah <= by or by + bh <= ay:
-        return False
-    return True
-
