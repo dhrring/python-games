@@ -43,3 +43,4 @@ def run(M):
 
     print("自检完成：{} 项 OK，{} 项 FAIL".format(stat["ok"], stat["bad"]))
     return 0 if stat["bad"] == 0 else 1
+
