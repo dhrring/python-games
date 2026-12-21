@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""终端马里奥的引擎核心：常量、关卡解析、实体物理与各类角色。
+"""终端马里奥的引擎核心：常量、物理参数、Level 与 spec / txt 关卡解析。
 
-从主引擎 马里奥.py 里拆出来，只为让每个文件都保持「一次改动推得完」的体量；
-马里奥.py 仍然是唯一的入口（python3 马里奥.py 直接跑），运行时把本模块的
-全部符号 star-import 进去，所以零第三方依赖、旧关卡与存档口径都不变。
+引擎按职责拆成多个同级模块（核心 / 敌人 / 玩家 / 物件 / 游戏 / 游戏循环），
+每块都保持「一次改动推得完」的体量；马里奥.py 仍是唯一入口（python3 马里奥.py
+直接跑），运行时把各模块符号 star-import 进去，零第三方依赖、旧关卡与存档口径不变。
 """
 
 import math
@@ -304,184 +304,11 @@ def load_level(name):
     return Level(name, text)
 
 
-class Entity:
-    def __init__(self, kind, x, y):
-        self.kind = kind
-        self.x = float(x)
-        self.y = float(y)
-        self.w = 0.8
-        self.h = 0.9
-        self.vx = 1.7 if kind == "goomba" else 1.5
-        if kind == "koopa":
-            self.vx = 1.2
-        self.vy = 0.0
-        self.alive = True
-        self.on_ground = False
-        self.state = "walk"
-        if kind == "cheep":
-            # 鱼：不吃重力，在水里水平巡游 + 正弦上下起伏
-            self.w = 0.9
-            self.h = 0.7
-            self.vx = FISH_SPEED
-            self.vy = 0.0
-            self.base_y = float(y)
-            self.left_limit = float(x) - FISH_RANGE
-            self.right_limit = float(x) + FISH_RANGE
-            self.phase = float(x) * 0.35
-            self.t = 0.0
-        elif kind == "para":
-            # 飞行龟：不吃重力，在空中上下起伏地来回飞，踩一下掉翅膀变普通乌龟
-            self.w = 0.85
-            self.h = 0.85
-            self.vx = PARA_SPEED
-            self.vy = 0.0
-            self.base_y = float(y)
-            self.left_limit = float(x) - PARA_RANGE
-            self.right_limit = float(x) + PARA_RANGE
-            self.phase = float(x) * 0.4
-            self.t = 0.0
-            self.wings = True
-        elif kind == "boss":
-            # 库巴：两格高、走得比板栗仔快一点，在自己那一片场地里来回走
-            self.w = BOSS_W
-            self.h = BOSS_H
-            self.vx = BOSS_SPEED
-            self.hp = BOSS_HP
-            self.hit_cd = 0.0
-            self.fire_t = BOSS_FIRE_CD
-            self.left_limit = float(x) - BOSS_RANGE
-            self.right_limit = float(x) + BOSS_RANGE
-        elif kind == "clock":
-            self.vx = 1.2
-
-    def to_shell(self):
-        if self.state == "shell":
-            return
-        self.state = "shell"
-        self.y += 0.9 - 0.55
-        self.h = 0.55
-        self.vx = 0.0
-
-    def kick(self, from_x):
-        self.state = "slide"
-        self.vx = SHELL_SPEED if self.x > from_x else -SHELL_SPEED
-
-    def _rows(self):
-        return range(int(math.floor(self.y + 1e-6)),
-                     int(math.floor(self.y + self.h - 1e-6)) + 1)
-
-    def _cols(self):
-        return range(int(math.floor(self.x + 1e-6)),
-                     int(math.floor(self.x + self.w - 1e-6)) + 1)
-
-    def move(self, level, dt):
-        dx = self.vx * dt
-        self.x += dx
-        rows = self._rows()
-        if dx > 0:
-            col = int(math.floor(self.x + self.w - 1e-6))
-            if any(level.solid(col, r) for r in rows):
-                self.x = col - self.w - 1e-6
-                self.vx = -abs(self.vx)
-        elif dx < 0:
-            col = int(math.floor(self.x))
-            if any(level.solid(col, r) for r in rows):
-                self.x = col + 1 + 1e-6
-                self.vx = abs(self.vx)
-        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
-        self.y += self.vy * dt
-        cols = self._cols()
-        if self.vy > 0:
-            row = int(math.floor(self.y + self.h - 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.y = row - self.h - 1e-6
-                self.vy = 0.0
-                self.on_ground = True
-        else:
-            row = int(math.floor(self.y + 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.y = row + 1 + 1e-6
-                self.vy = 0.0
-        self.on_ground = False
-        if self.vy > 0:
-            row = int(math.floor(self.y + self.h - 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.on_ground = True
-        if self.y > H + 3:
-            self.alive = False
-
-    def update_cheep(self, level, dt):
-        """鱼的自有轨迹：水平来回巡游（到巡逻边界或撞墙就掉头），上下正弦起伏。"""
-        self.t += dt
-        self.x += self.vx * dt
-        rows = self._rows()
-        if self.vx > 0:
-            if self.x >= self.right_limit:
-                self.x = self.right_limit
-                self.vx = -abs(self.vx)
-            elif any(level.solid(int(math.floor(self.x + self.w - 1e-6)), r) for r in rows):
-                self.vx = -abs(self.vx)
-        else:
-            if self.x <= self.left_limit:
-                self.x = self.left_limit
-                self.vx = abs(self.vx)
-            elif any(level.solid(int(math.floor(self.x)), r) for r in rows):
-                self.vx = abs(self.vx)
-        self.y = self.base_y + math.sin(self.phase + self.t * FISH_BOB) * FISH_AMP
-        self.on_ground = False
-
-    def update_para(self, level, dt):
-        """飞行龟：到巡逻边界或撞墙就掉头，纵向跟着正弦起伏，完全不吃重力。"""
-        self.t += dt
-        self.x += self.vx * dt
-        rows = self._rows()
-        if self.vx > 0:
-            if self.x >= self.right_limit:
-                self.x = self.right_limit
-                self.vx = -abs(self.vx)
-            elif any(level.solid(int(math.floor(self.x + self.w - 1e-6)), r) for r in rows):
-                self.vx = -abs(self.vx)
-        else:
-            if self.x <= self.left_limit:
-                self.x = self.left_limit
-                self.vx = abs(self.vx)
-            elif any(level.solid(int(math.floor(self.x)), r) for r in rows):
-                self.vx = abs(self.vx)
-        self.y = self.base_y + math.sin(self.phase + self.t * PARA_BOB) * PARA_AMP
-        self.on_ground = False
-
-    def become_walker(self):
-        """飞行龟被踩：翅膀掉下来，就地变成一只普通乌龟（之后照常能缩壳、被踢）。"""
-        if not self.wings:
-            return
-        self.wings = False
-        self.kind = "koopa"
-        self.state = "walk"
-        self.w = 0.8
-        self.h = 0.9
-        self.vx = 1.2
-        self.vy = 0.0
-        self.on_ground = False
-
-    def update_boss(self, level, dt):
-        """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
-        self.hit_cd = max(0.0, self.hit_cd - dt)
-        self.fire_t -= dt
-        if self.vx < 0 and self.x <= self.left_limit:
-            self.x = self.left_limit
-            self.vx = abs(self.vx)
-        elif self.vx > 0 and self.x + self.w >= self.right_limit + self.w:
-            self.x = self.right_limit
-            self.vx = -abs(self.vx)
-        self.move(level, dt)
-
-    def hit(self):
-        """挨一下：扣 1 点血、进入短暂无敌；血量清零就倒下。返回是否被打倒。"""
-        if self.hit_cd > 0.0 or not self.alive:
-            return False
-        self.hit_cd = BOSS_HIT_CD
-        self.hp -= 1
-        if self.hp <= 0:
-            self.alive = False
-            return True
+def overlapping(a, b):
+    ax, ay, aw, ah = a.x, a.y, a.w, a.h
+    bx, by, bw, bh = b.x, b.y, b.w, b.h
+    if ax + aw <= bx or bx + bw <= ax:
         return False
+    if ay + ah <= by or by + bh <= ay:
+        return False
+    return True
