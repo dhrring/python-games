@@ -1,0 +1,210 @@
+# -*- coding: utf-8 -*-
+"""玩家与库巴的火球、升降台与横移台这些「物件」。
+"""
+
+from 核心 import *  # noqa: F401,F403
+
+
+class Fireball:
+    """火球：水平飞行、落地反弹、撞墙消失，打到敌人即消灭对方。"""
+
+    def __init__(self, x, y, direction):
+        self.kind = "fire"
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.5
+        self.h = 0.5
+        self.vx = FIRE_SPEED if direction >= 0 else -FIRE_SPEED
+        self.vy = 2.0
+        self.alive = True
+        self.life = FIRE_LIFE
+        self.on_ground = False
+        self.state = "fly"
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def in_water(self, level):
+        """火球自身所在格是不是水：水里下沉更慢，能贴着鱼群那一层飞。"""
+        for c in self._cols():
+            for r in self._rows():
+                if level.at(c, r) == WATER:
+                    return True
+        return False
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        wet = self.in_water(level)
+        self.x += self.vx * dt
+        rows = self._rows()
+        if self.vx > 0:
+            col = int(math.floor(self.x + self.w - 1e-6))
+            if any(level.solid(col, r) for r in rows):
+                self.alive = False
+                return
+        else:
+            col = int(math.floor(self.x))
+            if any(level.solid(col, r) for r in rows):
+                self.alive = False
+                return
+        if wet:
+            # 水里的火球不再下坠，贴着发射高度直线走，专门用来打鱼
+            self.vy = 0.0
+        else:
+            self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row - self.h - 1e-6
+                self.vy = -FIRE_BOUNCE
+                self.on_ground = True
+        else:
+            row = int(math.floor(self.y + 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row + 1 + 1e-6
+                self.vy = 1.0
+        if self.y > H + 1:
+            self.alive = False
+
+
+class BossFire:
+    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就烛掉。"""
+
+    kind = "bossfire"
+
+    def __init__(self, x, y, direction):
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.5
+        self.h = 0.5
+        self.vx = BOSS_FIRE_SPEED if direction >= 0 else -BOSS_FIRE_SPEED
+        self.vy = -2.0
+        self.alive = True
+        self.life = BOSS_FIRE_LIFE
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        rows = self._rows()
+        col = int(math.floor(self.x + self.w - 1e-6)) if self.vx > 0 else int(math.floor(self.x))
+        if any(level.solid(col, r) for r in rows):
+            self.alive = False
+            return
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        row = int(math.floor(self.y + self.h - 1e-6)) if self.vy > 0 else int(math.floor(self.y + 1e-6))
+        if any(level.solid(c, row) for c in cols):
+            self.alive = False
+            return
+        if self.y > H + 1:
+            self.alive = False
+
+
+class Lift:
+    """升降台：在 top 与 bottom 两行之间按周期上下往复，踩上去会被带走。
+
+    top 是最高位置（y 较小），bottom 是最低位置（y 较大）；单向平台，
+    从下方跳上来可以穿过台面，只有下落时才会被接住。
+    """
+
+    kind = "lift"
+
+    def __init__(self, col, top, bottom, period, phase=0.0, width=LIFT_W):
+        self.x = float(col)
+        self.w = float(width)
+        self.h = LIFT_H
+        self.top = float(top)
+        self.bottom = float(bottom)
+        self.period = max(0.5, float(period))
+        self.t = (float(phase) % 1.0) * self.period
+        self.prev_y = self.top
+        self.y = self.pos_at(self.t)
+
+    def pos_at(self, t):
+        """三角波：匀速上、匀速下，到两端停不住也不会突然反向。"""
+        ph = (t / self.period) % 1.0
+        tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
+        return self.top + (self.bottom - self.top) * tri
+
+    def tick(self, dt):
+        self.prev_y = self.y
+        self.t += dt
+        self.y = self.pos_at(self.t)
+        return self.y - self.prev_y
+
+    @property
+    def dy(self):
+        return self.y - self.prev_y
+
+    @property
+    def dx(self):
+        return 0.0
+
+
+class Mover:
+    """横移台：沿同一行在起点与起点+travel 之间左右往复，站上去会被带着横着走。
+
+    和升降台一样是单向平台：从下方跳上来可以穿过台面，只有下落时才被接住；
+    台面横向位移时玩家跟着走，撞到墙就停住（不会把人挤进方块里）。
+    """
+
+    kind = "mover"
+
+    def __init__(self, col, row, width, travel, period, phase=0.0):
+        self.x0 = float(col)
+        self.x = float(col)
+        self.y = float(row)
+        self.w = max(1.0, float(width))
+        self.h = MOVER_H
+        self.travel = max(0.0, float(travel))
+        self.period = max(0.5, float(period))
+        self.t = (float(phase) % 1.0) * self.period
+        self.prev_x = self.x
+
+    def pos_at(self, t):
+        ph = (t / self.period) % 1.0
+        tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
+        return self.x0 + self.travel * tri
+
+    def tick(self, dt):
+        self.prev_x = self.x
+        self.t += dt
+        self.x = self.pos_at(self.t)
+        return self.x - self.prev_x
+
+    @property
+    def dx(self):
+        return self.x - self.prev_x
+
+    @property
+    def vx(self):
+        """当前横向速度：三角波前半程满速向右，后半程满速向左。"""
+        speed = 2.0 * self.travel / self.period
+        ph = (self.t / self.period) % 1.0
+        return speed if ph < 0.5 else -speed
+
+    @property
+    def dy(self):
+        return 0.0

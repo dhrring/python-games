@@ -1,0 +1,166 @@
+# -*- coding: utf-8 -*-
+"""游戏状态主体：关卡切换、金币与命数、受伤复活、平台接住判定。
+
+主循环各帧的逻辑（实体推进、旗杆判定、画面渲染）在 游戏循环.py 的 GameLoop 里，
+两者由 马里奥.py 组合成 Game，对外接口与 v0.7.0 一字不差。
+"""
+
+import math
+
+from 核心 import *  # noqa: F401,F403
+from 敌人 import *  # noqa: F401,F403
+from 玩家 import *  # noqa: F401,F403
+from 物件 import *  # noqa: F401,F403
+
+
+class GameBase:
+    def __init__(self, level, lives=3):
+        self.level = level
+        self.lives = lives
+        self.score = 0
+        self.coins = 0
+        self.time_left = 320.0
+        self.cam = 0.0
+        self.cleared = False
+        self.over = False
+        self.message = ""
+        self.frame = 0
+        self.player = None
+        self.entities = []
+        self.respawn()
+
+    def enter_level(self, name, tx, ty):
+        """换关（水管传送用）：保留分数、金币、命数与剩余时间。"""
+        lvl = load_level(name)
+        self.level = lvl
+        p = self.player
+        p.x = float(tx)
+        p.y = float(ty)
+        p.vx = 0.0
+        p.vy = 0.0
+        p.on_ground = False
+        p.coyote = 0.0
+        p.buffer = 0.0
+        self.entities = [Entity(k, x, y) for (k, x, y) in lvl.ent_specs]
+        self.lifts = [Lift(*spec) for spec in lvl.lift_specs]
+        self.movers = [Mover(*spec) for spec in lvl.mover_specs]
+        self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
+        self.cleared = False
+
+    def try_warp(self):
+        p = self.player
+        col = int(math.floor(p.x + p.w * 0.5))
+        row = int(math.floor(p.y + p.h + 1e-6))
+        spec = self.level.warps.get((col, row))
+        if spec is None:
+            return False
+        self.enter_level(spec[0], spec[1], spec[2])
+        return True
+
+    def dive_into_water(self, keys):
+        """水里的“入水口”：泡在水里按 s 就往下潜，直接换关（和钻水管同一个键）。"""
+        p = self.player
+        if not p.in_water or not self.level.warps:
+            return False
+        if "s" not in keys and "S" not in keys:
+            return False
+        for r in p._rows():
+            for c in p._cols():
+                if self.level.at(c, r) != WATER:
+                    continue
+                spec = self.level.warps.get((c, r))
+                if spec is not None:
+                    self.enter_level(spec[0], spec[1], spec[2])
+                    return True
+        return False
+
+    def respawn(self):
+        self.player = Player(self.level.spawn[0], self.level.spawn[1])
+        self.entities = [Entity(k, x, y) for (k, x, y) in self.level.ent_specs]
+        self.lifts = [Lift(*spec) for spec in self.level.lift_specs]
+        self.movers = [Mover(*spec) for spec in self.level.mover_specs]
+        self.time_left = 320.0
+
+    def platforms(self):
+        """所有可站的单向平台：升降台 + 横移台。"""
+        return self.lifts + self.movers
+
+    def landing_lift(self, p, bottom_prev):
+        """下落时接住玩家的平台：只在玩家从上方穿过台面那一刻算落地。"""
+        bottom_now = p.y + p.h
+        for lift in self.platforms():
+            if p.x + p.w <= lift.x + 1e-6 or lift.x + lift.w <= p.x + 1e-6:
+                continue
+            if bottom_prev <= lift.y + 0.05 and bottom_now >= lift.y:
+                return lift
+        return None
+
+    def add_coin(self, n=1):
+        """收金币：每枚 100 分，攒满 100 枚自动 1UP（命数 +1，计数清零）。"""
+        self.coins += n
+        self.score += 100 * n
+        while self.coins >= ONEUP_COINS:
+            self.coins -= ONEUP_COINS
+            self.lives += 1
+            self.message = "金币攒满 100 枚，1UP！"
+
+    def bump(self, row, col):
+        ch = self.level.at(col, row)
+        if ch == QBLOCK:
+            self.level.put(col, row, USED)
+            self.add_coin(1)
+        elif ch == CLOCK_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Entity("clock", float(col), row - 0.85))
+        elif ch == MUSH_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Entity("mushroom", float(col), row - 0.95))
+        elif ch == FIRE_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Entity("flower", float(col), row - 0.95))
+        elif ch == BRICK:
+            if self.player and self.player.big:
+                self.level.put(col, row, EMPTY)
+                self.score += 50
+
+    def pickup_coins(self):
+        p = self.player
+        for r in p._rows():
+            for c in p._cols():
+                if self.level.at(c, r) == COIN:
+                    self.level.put(c, r, EMPTY)
+                    self.add_coin(1)
+
+    def throw_fireball(self):
+        """火球形态下按 f 发射：冷却未到或没吃花都不发射。"""
+        p = self.player
+        if not p.fire or p.fire_cd > 0.0:
+            return False
+        p.fire_cd = FIRE_COOLDOWN
+        fx = p.x + (p.w - 0.5) * (1 if p.facing > 0 else -1)
+        self.entities.append(Fireball(fx, p.y + p.h * 0.35, p.facing))
+        return True
+
+    def hurt(self):
+        p = self.player
+        if p.invuln > 0:
+            return
+        if p.fire:
+            p.fire = False
+            p.invuln = 1.5
+            return
+        if p.big:
+            p.big = False
+            p.h = 0.95
+            p.invuln = 1.5
+            return
+        self.lose_life()
+
+    def lose_life(self):
+        self.lives -= 1
+        if self.lives <= 0:
+            self.over = True
+            self.message = "游戏结束，按 q 退出"
+            return
+        self.respawn()
+        self.message = "掉了一条命，重新开始"
