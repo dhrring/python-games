@@ -1,0 +1,283 @@
+# -*- coding: utf-8 -*-
+"""每帧的游戏循环：实体推进与碰撞、旗杆判定、画面网格与 HUD。
+
+GameLoop 只提供方法，状态全部来自 GameBase（马里奥.py 里二者组合成 Game）。
+"""
+
+import math
+
+from 核心 import *  # noqa: F401,F403
+from 敌人 import *  # noqa: F401,F403
+from 玩家 import *  # noqa: F401,F403
+from 物件 import *  # noqa: F401,F403
+
+
+class GameLoop:
+    def handle_entities(self, dt):
+        p = self.player
+        for e in self.entities:
+            if not e.alive:
+                continue
+            if e.kind == "fire":
+                e.update(self.level, dt)
+                if not e.alive:
+                    continue
+                for o in self.entities:
+                    if o is e or not o.alive:
+                        continue
+                    if o.kind == "boss":
+                        if overlapping(e, o):
+                            e.alive = False
+                            kill = o.hit()
+                            self.score += BOSS_SCORE if kill else BOSS_HIT_SCORE
+                            if kill:
+                                self.message = "库巴被打倒了！"
+                        continue
+                    if o.kind == "bossfire":
+                        if overlapping(e, o):
+                            e.alive = False
+                            o.alive = False
+                        continue
+                    if o.kind not in ("goomba", "koopa", "cheep", "para"):
+                        continue
+                    if overlapping(e, o):
+                        e.alive = False
+                        o.alive = False
+                        self.score += 100
+                        break
+                continue
+            if e.kind == "cheep":
+                e.update_cheep(self.level, dt)
+            elif e.kind == "para":
+                e.update_para(self.level, dt)
+            elif e.kind == "boss":
+                e.update_boss(self.level, dt)
+                if e.fire_t <= 0.0:
+                    e.fire_t = BOSS_FIRE_CD
+                    if e.alive and abs(p.x - e.x) < 18.0:
+                        toward = 1 if p.x >= e.x else -1
+                        self.entities.append(BossFire(e.x + (e.w - 0.5) / 2, e.y + e.h * 0.45, toward))
+            elif e.kind == "bossfire":
+                e.update(self.level, dt)
+                if e.alive and overlapping(p, e):
+                    e.alive = False
+                    self.hurt()
+                continue
+            else:
+                e.move(self.level, dt)
+            if e.kind == "koopa" and e.state == "slide":
+                for o in self.entities:
+                    if o is e or not o.alive or o.kind != "goomba":
+                        continue
+                    if overlapping(e, o):
+                        o.alive = False
+                        self.score += 100
+            if not overlapping(p, e):
+                continue
+            stomp = p.vy > 1.0 and (p.y + p.h) - e.y < 0.9
+            if e.kind == "mushroom":
+                e.alive = False
+                p.grow()
+                self.score += 200
+                continue
+            if e.kind == "flower":
+                e.alive = False
+                p.become_fire()
+                self.score += 200
+                continue
+            if e.kind == "clock":
+                e.alive = False
+                self.time_left = min(999.0, self.time_left + CLOCK_TIME)
+                self.score += 200
+                self.message = "吃到时钟，时间 +50 秒"
+                continue
+            if e.kind == "boss":
+                if stomp:
+                    kill = e.hit()
+                    self.score += BOSS_SCORE if kill else BOSS_HIT_SCORE
+                    p.vy = -11.0
+                    if kill:
+                        self.message = "库巴被打倒了！"
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "para":
+                if stomp:
+                    e.become_walker()
+                    # 踩完把脚放到这只新乌龟头顶，免得下一帧还嵌在一起被判成侧撞
+                    p.y = e.y - p.h - 1e-6
+                    self.score += 100
+                    p.vy = -9.0
+                    self.message = "踩掉飞行龟的翅膀"
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "cheep":
+                if stomp:
+                    e.alive = False
+                    self.score += 100
+                    p.vy = -9.0
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "goomba":
+                if stomp:
+                    e.alive = False
+                    self.score += 100
+                    p.vy = -9.0
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "koopa":
+                if e.state == "walk":
+                    if stomp:
+                        e.to_shell()
+                        self.score += 100
+                        p.vy = -9.0
+                    else:
+                        self.hurt()
+                elif e.state == "shell":
+                    e.kick(p.x)
+                    if stomp:
+                        p.vy = -9.0
+                else:
+                    if stomp:
+                        e.to_shell()
+                        self.score += 100
+                        p.vy = -9.0
+                    else:
+                        self.hurt()
+
+    def step(self, keys, dt=DT):
+        if self.over or self.cleared:
+            return
+        self.frame += 1
+        p = self.player
+        for lift in self.lifts:
+            lift.tick(dt)
+        for mv in self.movers:
+            mv.tick(dt)
+        p.update(self, keys, dt)
+        if not self.dive_into_water(keys):
+            if p.on_ground and ("s" in keys or "S" in keys):
+                self.try_warp()
+        if "f" in keys or "F" in keys:
+            self.throw_fireball()
+        self.handle_entities(dt)
+        self.pickup_coins()
+        self.time_left = max(0.0, self.time_left - dt)
+        if self.time_left <= 0.0:
+            self.lose_life()
+        if p.y > H + 1:
+            self.lose_life()
+        self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, self.level.width - W))
+        if self.level.flag:
+            if p.x + p.w >= self.level.flag[0] + 0.05:
+                if self.has_live_boss():
+                    # 城堡关的旗杆被库巴压着：它没倒下就不算通关
+                    self.message = "先打倒库巴，旗杆才升得起来"
+                else:
+                    self.cleared = True
+                    self.score += int(self.time_left) * 10 + 1000
+
+    def has_live_boss(self):
+        return any(e.kind == "boss" and e.alive for e in self.entities)
+
+    def visible(self):
+        gx = int(self.cam)
+        grid = []
+        for r in range(H):
+            row = []
+            for c in range(W):
+                ch = self.level.at(gx + c, r)
+                if ch == POLE:
+                    ch = PIPE
+                elif ch == HIDDEN:
+                    ch = EMPTY
+                row.append(ch)
+            grid.append(row)
+
+        def paint(x, y, ch, wide):
+            col = int(math.floor(x)) - gx
+            row = int(math.floor(y))
+            if 0 <= row < H and 0 <= col < W:
+                grid[row][col] = ch
+                if wide and 0 <= col + 1 < W:
+                    grid[row][col + 1] = ch
+
+        for lift in self.lifts:
+            row = int(math.floor(lift.y))
+            col = int(math.floor(lift.x)) - gx
+            for k in range(int(round(lift.w))):
+                if 0 <= row < H and 0 <= col + k < W:
+                    grid[row][col + k] = PLAT
+
+        for mv in self.movers:
+            row = int(math.floor(mv.y))
+            col = int(math.floor(mv.x)) - gx
+            for k in range(int(round(mv.w))):
+                if 0 <= row < H and 0 <= col + k < W:
+                    grid[row][col + k] = MOVER
+
+        for e in self.entities:
+            if not e.alive:
+                continue
+            if e.kind == "goomba":
+                paint(e.x, e.y, "g", True)
+            elif e.kind == "mushroom":
+                paint(e.x, e.y, "m", True)
+            elif e.kind == "koopa":
+                paint(e.x, e.y, "K" if e.state == "walk" else "s", True)
+            elif e.kind == "flower":
+                paint(e.x, e.y, "f", True)
+            elif e.kind == "cheep":
+                paint(e.x, e.y, FISH, False)
+            elif e.kind == "para":
+                paint(e.x, e.y, PARA, True)
+            elif e.kind == "fire":
+                paint(e.x, e.y, "@", False)
+            elif e.kind == "bossfire":
+                paint(e.x, e.y, "b", False)
+            elif e.kind == "clock":
+                paint(e.x, e.y, "c", False)
+            elif e.kind == "boss":
+                # 库巴两格高：上下各画一格，横向占两列
+                paint(e.x, e.y, BOSS, True)
+                paint(e.x, e.y + 1, BOSS, True)
+        p = self.player
+        rows = list(p._rows())
+        for r in rows:
+            col = int(math.floor(p.x)) - gx
+            if 0 <= r < H and 0 <= col < W:
+                grid[r][col] = "W" if p.big else "M"
+        return grid
+
+    def plain_lines(self):
+        grid = self.visible()
+        return ["".join(row) for row in grid]
+
+    def hud(self):
+        p = self.player
+        form = "火" if (p and p.fire) else ("大" if (p and p.big) else "小")
+        line = "分数 {:06d}   金币 x{:02d}   世界 {}   时间 {:03d}   命 x{}   形态 {}".format(
+            self.score, self.coins, self.level.name, int(self.time_left), self.lives, form)
+        for e in self.entities:
+            if e.kind == "boss" and e.alive:
+                line += "   库巴 {}/{}".format(e.hp, BOSS_HP)
+                break
+        return line
+
+    def colored_lines(self):
+        lines = []
+        for row in self.visible():
+            parts = []
+            for ch in row:
+                code = COLORS.get(ch)
+                if code is None:
+                    parts.append(ch)
+                else:
+                    parts.append("\x1b[38;5;{}m{}\x1b[0m".format(code, ch))
+            lines.append("".join(parts))
+        return lines
+
+
