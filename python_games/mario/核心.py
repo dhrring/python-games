@@ -64,6 +64,10 @@ PARA_BOB = 2.0       # 飞行龟起伏频率（弧度/秒）
 PARA_RANGE = 2.0     # 飞行龟横向巡逻半径（格）
 PARA_SPEED = 1.0     # 飞行龟横向速度（格/秒）
 
+SPIKY = "S"          # 刺壳龟：背上一圈尖刺，踩上去只会自己受伤，只能火球或龟壳解决
+SPIKY_SPEED = 1.0    # 刺壳龟走速（格/秒），比乌龟还慢一点
+SPIKY_SCORE = 100    # 干掉一只刺壳龟的分
+
 WATER = "~"          # 水格：不实心、可以穿过，身体泡在里面就切到游泳物理
 FISH = ">"           # 鱼（cheep）：沿水平方向来回巡游，同时上下起伏
 GRAVITY_W = 11.0     # 水中重力：只有陆地的三分之一左右，下沉很慢
@@ -124,6 +128,7 @@ COLORS = {
     "b": "208",
     "-": "46",
     "^": "40",
+    "S": "165",
 }
 
 
@@ -170,6 +175,9 @@ class Level:
                     row[c] = EMPTY
                 elif ch == PARA:
                     self.ent_specs.append(("para", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == SPIKY:
+                    self.ent_specs.append(("spiky", float(c), float(r)))
                     row[c] = EMPTY
                 elif ch == BOSS:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
