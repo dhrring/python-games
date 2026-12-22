@@ -56,6 +56,12 @@ class Entity:
             self.right_limit = float(x) + BOSS_RANGE
         elif kind == "clock":
             self.vx = 1.2
+        elif kind == "spiky":
+            # 刺壳龟：背上长刺，走得不快；踩上去受伤的是踩它的人，只能火球或龟壳解决
+            self.vx = SPIKY_SPEED
+            self.w = 0.85
+            self.h = 0.9
+            self.spiky = True
 
     def to_shell(self):
         if self.state == "shell":

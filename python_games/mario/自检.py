@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """终端马里奥的自检入口（python3 马里奥.py --check 时由引擎加载）。
 
-用例按版本切成四组放在 自检一.py～自检四.py，避免单文件过长；
-这里只负责注入引擎符号、提供 check 回调、跑完四组并汇总。
+用例按版本切成五组放在 自检一.py～自检五.py，避免单文件过长；
+这里只负责注入引擎符号、提供 check 回调、跑完五组并汇总。
 """
 
 import math
@@ -11,17 +11,20 @@ from 自检一 import prepare as _p1, run as _r1
 from 自检二 import prepare as _p2, run as _r2
 from 自检三 import prepare as _p3, run as _r3
 from 自检四 import prepare as _p4, run as _r4
+from 自检五 import prepare as _p5, run as _r5
 
 
 NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire", "drive", "clamp",
          "H", "W", "DT", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
          "WALK_MAX", "RUN_MAX", "FALL_MAX_W", "WATER_DRAG", "FISH_RANGE", "FISH_AMP",
          "BOSS", "BOSS_HP", "BOSS_H", "BOSS_HIT_SCORE", "BOSS_SCORE",
-         "CLOCK_BLOCK", "CLOCK_TIME", "ONEUP_COINS", "MOVER", "PARA")
+         "CLOCK_BLOCK", "CLOCK_TIME", "ONEUP_COINS", "MOVER", "PARA",
+         "SPIKY", "SPIKY_SPEED", "SPIKY_SCORE", "SHELL_SPEED", "COLORS",
+         "SAVE_VERSION", "default_save", "load_save", "write_save", "record_clear")
 
 
 def run(M):
-    """M 是引擎模块（运行时传入 __main__），把里面的符号注入四组用例后跑全部用例。"""
+    """M 是引擎模块（运行时传入 __main__），把里面的符号注入五组用例后跑全部用例。"""
     engine = {}
     for name in NAMES:
         engine[name] = getattr(M, name)
@@ -37,7 +40,7 @@ def run(M):
             print("  FAIL " + name)
 
     print("自检开始")
-    for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4)):
+    for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5)):
         prepare(engine)
         run(check)
 
