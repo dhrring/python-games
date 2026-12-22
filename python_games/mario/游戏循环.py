@@ -38,7 +38,7 @@ class GameLoop:
                             e.alive = False
                             o.alive = False
                         continue
-                    if o.kind not in ("goomba", "koopa", "cheep", "para"):
+                    if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky"):
                         continue
                     if overlapping(e, o):
                         e.alive = False
@@ -67,7 +67,7 @@ class GameLoop:
                 e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
-                    if o is e or not o.alive or o.kind != "goomba":
+                    if o is e or not o.alive or o.kind not in ("goomba", "spiky"):
                         continue
                     if overlapping(e, o):
                         o.alive = False
@@ -119,6 +119,10 @@ class GameLoop:
                     p.vy = -9.0
                 else:
                     self.hurt()
+                continue
+            if e.kind == "spiky":
+                # 背上全是刺：从哪边碰上都只有自己受伤，踩是踩不死的
+                self.hurt()
                 continue
             if e.kind == "goomba":
                 if stomp:
@@ -179,6 +183,7 @@ class GameLoop:
                 else:
                     self.cleared = True
                     self.score += int(self.time_left) * 10 + 1000
+                    self.on_cleared()
 
     def has_live_boss(self):
         return any(e.kind == "boss" and e.alive for e in self.entities)
@@ -234,6 +239,8 @@ class GameLoop:
                 paint(e.x, e.y, FISH, False)
             elif e.kind == "para":
                 paint(e.x, e.y, PARA, True)
+            elif e.kind == "spiky":
+                paint(e.x, e.y, SPIKY, True)
             elif e.kind == "fire":
                 paint(e.x, e.y, "@", False)
             elif e.kind == "bossfire":
@@ -265,6 +272,9 @@ class GameLoop:
             if e.kind == "boss" and e.alive:
                 line += "   库巴 {}/{}".format(e.hp, BOSS_HP)
                 break
+        best = int(getattr(self, "save", {}).get("best", 0) or 0)
+        if best > 0:
+            line += "   最高 {:06d}".format(best)
         return line
 
     def colored_lines(self):
@@ -279,5 +289,3 @@ class GameLoop:
                     parts.append("\x1b[38;5;{}m{}\x1b[0m".format(code, ch))
             lines.append("".join(parts))
         return lines
-
-
