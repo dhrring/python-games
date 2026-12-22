@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.8.0 —— 纯标准库实现。
+终端马里奥 v0.9.0 —— 纯标准库实现。
 
 用法：
     python3 马里奥.py              进入游戏
     python3 马里奥.py --check      跑自检
+    python3 马里奥.py --continue   从存档记录的那一关接着玩
+    python3 马里奥.py --reset-save 清掉存档（回到 1-1）
     python3 马里奥.py --demo 300   无交互跑 300 帧，打印状态
     python3 马里奥.py --help       看操作说明
 
 操作：a / d 左右移动，按住 Shift（即输入大写 A / D）奔跑，空格或 w 跳跃，
       s 站在亮绿色水管上钻入（传送），f 发射火球（需先吃火焰花），q 退出。
       升降台会自动上下往复，站上去就会被带着走，可在上面起跳换台。
-      掉进蓝色的水里会切到游泳状态：速度变慢、下沉变缓，连按空格 / w
+      掉叠蓝色的水里会切到游泳状态：速度变慢、下沉变缓，连按空格 / w
       蹬水往上浮；水面上的空气区照常跳跃。鱼（> ）在水里上下起伏游动。
       1-7 城堡里守着库巴（Z）：踩着它头顶或拿火球砸，打满 5 下才倒下，
       它会隔着距离朝你吐火球（画面下的 b）；它没倒下前旗杆升不起来。
       横移台（一排 -）沿固定的一行左右往复，站上去会被带着横着走；
       飞行龟（^）在空中起伏巡游，踩头只会踩掉翅膀，落地就变普通乌龟。
       顶黄色时钟块（T）会掉出时钟，吃到时间 +50 秒；金币满 100 枚自动 1UP。
+      刺壳龟（S）背上一圈刺：踩上去受伤的是你自己，只能拿火球打或用滑行
+      龟壳撞；通关一关会把解锁进度写进 save.json，下次 --continue 接着玩。
 
 引擎结构：本文件是唯一入口，Game 由 游戏.py（GameBase，状态与关卡切换）与
 游戏循环.py（GameLoop，每帧推进与渲染）组合而成；常量与关卡解析在 核心.py，
@@ -34,6 +38,8 @@ from 玩家 import *  # noqa: F401,F403
 from 物件 import *  # noqa: F401,F403
 from 游戏 import GameBase
 from 游戏循环 import GameLoop
+from 存档 import (SAVE_PATH, SAVE_VERSION, default_save, load_save, write_save,
+                 record_clear)
 
 
 class Game(GameBase, GameLoop):
@@ -93,7 +99,7 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.8.0  操作说明
+终端马里奥 v0.9.0  操作说明
 --------------------------
 a / d          左右移动
 A / D          按住 Shift 输入大写，即奔跑
@@ -112,20 +118,28 @@ q              退出
                 它落地就变成一只普通乌龟；侧面撞上受伤，火球能直接打掉
 入水口          1-5 最后一道深渊的水塘，落进去会直接潜到 1-6 水下废墟
 库巴（Z）       1-7 城堡的关底 Boss，头顶踩一下或火球打一发各扣 1 点血，
-                打满 5 下才倒下（+2000 分）；它会来回踱步并朝你吐火球（b），
+                打满 5 下才倒下（+2000 分）；它会来回躚步并朝你吐火球（b），
                 火球可以拿自己的火球打掉，也可以跳过去；它没倒下时旗杆升不起来
+刺壳龟（S）     背上长刺，踩上去只会自己受伤；拿火球打或用滑行龟壳撞才死
 时钟块（T）     顶一下弹出一只时钟（c），吃到时间 +50 秒，另加 200 分
 命数规则        开局 3 条命；金币每攒满 100 枚自动 1UP（命数 +1，计数清零）
+存档（save.json）通关一关就记下最高分与解锁的下一关，下次 --continue 接着玩；
+                 --reset-save 清档重回 1-1，进度坏了会自动退回默认值
 目标：踩扁板栗仔、乌龟与鱼、撞问号块拿金币、顶出隐藏砖、吃蘑菇变大、
      吃火焰花变火球形态、用火球远距离打敌人、钻水管抄近路、
      踩升降台跨过深渊、下水游过整关、打倒库巴、
-     踩着横移台渡过 1-8 的四道深渊，抵达旗杆过关
+     踩着横移台渡过 1-8 的四道深渊，绕开刺壳龟打完 1-9 尖刺回廊，抵达旗杆过关
 """.strip()
 
 
-def run_game(level_name):
-    level = load_level(level_name)
-    game = Game(level)
+def run_game(level_name=None, use_save=True):
+    save = load_save() if use_save else default_save()
+    start = level_name or save.get("unlocked") or "1-1"
+    game = Game(load_level(start), save=save)
+    if use_save:
+        game.save_file = SAVE_PATH
+    if level_name is None:
+        game.start_level()
     if not sys.stdin.isatty():
         print("当前环境不是交互式终端，无法实时读取按键。")
         print("可用 python3 马里奥.py --demo 300 查看无交互运行效果。")
@@ -147,7 +161,8 @@ def run_game(level_name):
             sys.stdout.flush()
             frame += 1
             if game.cleared:
-                sys.stdout.write("\n通关！得分 {}，按 q 退出\x1b[K".format(game.score))
+                sys.stdout.write("\n{}  得分 {}，按 q 退出\x1b[K".format(
+                    game.message or "通关！", game.score))
                 sys.stdout.flush()
                 while True:
                     chars = reader.poll()
@@ -165,7 +180,7 @@ def run_game(level_name):
         reader.close()
         sys.stdout.write("\x1b[?25h\n")
         sys.stdout.flush()
-    print("离开游戏，得分 {}".format(game.score))
+    print("离开游戏，得分 {}，最高 {}".format(game.score, game.save.get("best", 0)))
     return 0
 
 
@@ -204,6 +219,14 @@ def main():
         return 0
     if "--check" in argv:
         return run_check()
+    if "--reset-save" in argv:
+        try:
+            os.remove(SAVE_PATH)
+            print("存档已清除，下次从 1-1 开始")
+        except OSError:
+            print("本来就没有存档，下次从 1-1 开始")
+        return 0
+    cont = "--continue" in argv
     name = "1-1"
     if "--level" in argv:
         idx = argv.index("--level")
@@ -215,7 +238,7 @@ def main():
         if idx + 1 < len(argv) and argv[idx + 1].isdigit():
             n = int(argv[idx + 1])
         return run_demo(n, name)
-    return run_game(name)
+    return run_game(None if cont else name)
 
 
 if __name__ == "__main__":
