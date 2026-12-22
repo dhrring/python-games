@@ -2,7 +2,7 @@
 """游戏状态主体：关卡切换、金币与命数、受伤复活、平台接住判定。
 
 主循环各帧的逻辑（实体推进、旗杆判定、画面渲染）在 游戏循环.py 的 GameLoop 里，
-两者由 马里奥.py 组合成 Game，对外接口与 v0.7.0 一字不差。
+两者由 马里奥.py 组合成 Game；v0.9.0 又叠了一层存档：通关即记下最高分与下一关。
 """
 
 import math
@@ -11,12 +11,15 @@ from 核心 import *  # noqa: F401,F403
 from 敌人 import *  # noqa: F401,F403
 from 玩家 import *  # noqa: F401,F403
 from 物件 import *  # noqa: F401,F403
+from 存档 import default_save, level_index, record_clear, write_save
 
 
 class GameBase:
-    def __init__(self, level, lives=3):
+    def __init__(self, level, lives=3, save=None):
         self.level = level
         self.lives = lives
+        self.save = save if save is not None else default_save()
+        self.save_file = None   # 只有真正开跑时才指向 save.json；--demo 与自检都在内存里跑
         self.score = 0
         self.coins = 0
         self.time_left = 320.0
@@ -155,6 +158,28 @@ class GameBase:
             p.invuln = 1.5
             return
         self.lose_life()
+
+    def on_cleared(self):
+        """通关一关：刷新最高分、解锁下一关并落盘（没设 save_file 就只更新内存）。"""
+        self.save, nxt = record_clear(self.save, self.level.name, self.score)
+        if self.save_file:
+            write_save(self.save, self.save_file)
+        if nxt:
+            self.message = "通关！已解锁 {}".format(nxt)
+        else:
+            self.message = "世界 1 全部通关！"
+
+    def start_level(self):
+        """从存档记录的那一关开始（--continue / 直接开跑都走这里）。"""
+        name = self.save.get("unlocked")
+        if name and level_index(name) > 0:
+            lvl = load_level(name)
+            self.level = lvl
+            self.respawn()
+            self.cam = 0.0
+            self.message = "从存档继续：{}".format(name)
+            return name
+        return self.level.name
 
     def lose_life(self):
         self.lives -= 1
