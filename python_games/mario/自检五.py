@@ -153,7 +153,7 @@ def run(check):
     check(nxt128 == "1-2" and data128["unlocked"] == "1-2", "通关 1-1 解锁 1-2")
     check(data128["best"] == 1234 and data128["clears"] == 1, "通关刷新最高分与通关次数")
     data129, nxt129 = record_clear(data128, "1-9", 800)
-    check(nxt129 is None and data129["unlocked"] == "1-2", "1-9 是最后一关，没有下一关可解锁")
+    check(nxt129 == "2-1" and data129["unlocked"] == "2-1", "1-9 之后接上世界 2 第一关 2-1")
     check(data129["best"] == 1234, "低分通关不会把最高分改小")
 
     path130 = os.path.join(tmpdir123, "play.json")
@@ -168,7 +168,7 @@ def run(check):
     g131 = Game(load_level("1-9"))
     g131.player.x = float(g131.level.flag[0]) + 2.0
     g131.step(set())
-    check(g131.cleared and "全部通关" in g131.message, "打完 1-9 提示世界 1 全部通关")
+    check(g131.cleared and "2-1" in g131.message, "打完 1-9 提示解锁 2-1")
 
     g132 = Game(load_level("1-1"))
     g132.save = {"version": 1, "best": 2500, "unlocked": "1-5", "clears": 3, "coins": 0}
