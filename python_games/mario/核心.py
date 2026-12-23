@@ -68,6 +68,14 @@ SPIKY = "S"          # 刺壳龟：背上一圈尖刺，踩上去只会自己受
 SPIKY_SPEED = 1.0    # 刺壳龟走速（格/秒），比乌龟还慢一点
 SPIKY_SCORE = 100    # 干掉一只刺壳龟的分
 
+STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
+STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
+STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
+STAR_LIFE = 10.0     # 无敌星弹出来能在场上待多久（秒），过了就自己消失
+STAR_TIME = 4.5      # 吃到星星后的无敌时间（秒）
+STAR_SCORE = 1000    # 吃到星星的分
+STAR_KILL = 100      # 无敌状态下撞倒一只敌人的分
+
 WATER = "~"          # 水格：不实心、可以穿过，身体泡在里面就切到游泳物理
 FISH = ">"           # 鱼（cheep）：沿水平方向来回巡游，同时上下起伏
 GRAVITY_W = 11.0     # 水中重力：只有陆地的三分之一左右，下沉很慢
@@ -97,7 +105,8 @@ CLOCK_BLOCK = "T"    # 时钟块：顶一下弹出时钟
 CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
-SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK])
+SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
+             STAR_BLOCK])
 
 COLORS = {
     "#": "94",
@@ -129,6 +138,7 @@ COLORS = {
     "-": "46",
     "^": "40",
     "S": "165",
+    "V": "226",
 }
 
 
