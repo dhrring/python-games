@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""玩家角色：移动、跳跃、游泳、变大与火球形态、碰撞解算。
+"""玩家角色：移动、跳跃、游泳、变大与火球形态、无敌状态、碰撞解算。
 
 常量与关卡在 核心.py，平台与实体的接住在 游戏.py。
 """
@@ -20,6 +20,7 @@ class Player:
         self.buffer = 0.0
         self.big = False
         self.fire = False
+        self.star_t = 0.0       # 无敌星剩余时间：大于 0 时碰谁谁倒、自己不掉血
         self.fire_cd = 0.0
         self.invuln = 0.0
         self.facing = 1
@@ -65,6 +66,7 @@ class Player:
 
     def update(self, game, keys, dt):
         self.invuln = max(0.0, self.invuln - dt)
+        self.star_t = max(0.0, self.star_t - dt)
         self.fire_cd = max(0.0, self.fire_cd - dt)
         self.swim_cd = max(0.0, self.swim_cd - dt)
         if self.riding is not None and self.on_ground:
