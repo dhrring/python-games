@@ -2,7 +2,8 @@
 """游戏状态主体：关卡切换、金币与命数、受伤复活、平台接住判定。
 
 主循环各帧的逻辑（实体推进、旗杆判定、画面渲染）在 游戏循环.py 的 GameLoop 里，
-两者由 马里奥.py 组合成 Game；v0.9.0 又叠了一层存档：通关即记下最高分与下一关。
+两者由 马里奥.py 组合成 Game；v0.9.0 叠了一层存档：通关即记下最高分与下一关；
+v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不算数）。
 """
 
 import math
@@ -115,6 +116,9 @@ class GameBase:
         elif ch == CLOCK_BLOCK:
             self.level.put(col, row, USED)
             self.entities.append(Entity("clock", float(col), row - 0.85))
+        elif ch == STAR_BLOCK:
+            self.level.put(col, row, USED)
+            self.entities.append(Star(float(col), row - 0.85))
         elif ch == MUSH_BLOCK:
             self.level.put(col, row, USED)
             self.entities.append(Entity("mushroom", float(col), row - 0.95))
@@ -146,6 +150,9 @@ class GameBase:
 
     def hurt(self):
         p = self.player
+        if getattr(p, "star_t", 0.0) > 0.0:
+            # 无敌星还没过：这一下不算数，形态和命都不动
+            return
         if p.invuln > 0:
             return
         if p.fire:
@@ -166,8 +173,10 @@ class GameBase:
             write_save(self.save, self.save_file)
         if nxt:
             self.message = "通关！已解锁 {}".format(nxt)
-        else:
+        elif self.level.name.startswith("1-"):
             self.message = "世界 1 全部通关！"
+        else:
+            self.message = "全部关卡通关！"
 
     def start_level(self):
         """从存档记录的那一关开始（--continue / 直接开跑都走这里）。"""
