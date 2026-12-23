@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""玩家与库巴的火球、升降台与横移台这些「物件」。
+"""玩家与库巴的火球、无敌星、升降台与横移台这些「物件」。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -118,6 +118,70 @@ class BossFire:
         if any(level.solid(c, row) for c in cols):
             self.alive = False
             return
+        if self.y > H + 1:
+            self.alive = False
+
+
+class Star:
+    """无敌星（*）：从星星块里弹出来，自己在地上左右弹跳，撞墙就掉头。
+
+    吃到之后一段时间内玩家无敌：碰到什么敌人都是对方倒下，自己不掉血。
+    星在场上待满 STAR_LIFE 秒就自己消失，不催你但也不会一直躺着。
+    """
+
+    kind = "star"
+
+    def __init__(self, x, y):
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.8
+        self.h = 0.8
+        self.vx = STAR_SPEED
+        self.vy = -3.0
+        self.alive = True
+        self.life = STAR_LIFE
+        self.on_ground = False
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        rows = self._rows()
+        if self.vx > 0:
+            col = int(math.floor(self.x + self.w - 1e-6))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col - self.w - 1e-6
+                self.vx = -abs(self.vx)
+        else:
+            col = int(math.floor(self.x))
+            if any(level.solid(col, r) for r in rows):
+                self.x = col + 1 + 1e-6
+                self.vx = abs(self.vx)
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        self.on_ground = False
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row - self.h - 1e-6
+                self.vy = -STAR_BOUNCE
+                self.on_ground = True
+        elif self.vy < 0:
+            row = int(math.floor(self.y + 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row + 1 + 1e-6
+                self.vy = 0.0
         if self.y > H + 1:
             self.alive = False
 
