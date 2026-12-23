@@ -46,6 +46,16 @@ class GameLoop:
                         self.score += 100
                         break
                 continue
+            if e.kind == "star":
+                e.update(self.level, dt)
+                if not e.alive:
+                    continue
+                if overlapping(p, e):
+                    e.alive = False
+                    p.star_t = STAR_TIME
+                    self.score += STAR_SCORE
+                    self.message = "吃到无敌星！{} 秒内碰谁谁倒".format(int(STAR_TIME))
+                continue
             if e.kind == "cheep":
                 e.update_cheep(self.level, dt)
             elif e.kind == "para":
@@ -91,8 +101,13 @@ class GameLoop:
                 self.score += 200
                 self.message = "吃到时钟，时间 +50 秒"
                 continue
+            if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky"):
+                # 无敌星还没过：不管从哪边撞上，倒下的都是对方
+                e.alive = False
+                self.score += STAR_KILL
+                continue
             if e.kind == "boss":
-                if stomp:
+                if stomp or p.star_t > 0.0:
                     kill = e.hit()
                     self.score += BOSS_SCORE if kill else BOSS_HIT_SCORE
                     p.vy = -11.0
@@ -241,6 +256,8 @@ class GameLoop:
                 paint(e.x, e.y, PARA, True)
             elif e.kind == "spiky":
                 paint(e.x, e.y, SPIKY, True)
+            elif e.kind == "star":
+                paint(e.x, e.y, "*", False)
             elif e.kind == "fire":
                 paint(e.x, e.y, "@", False)
             elif e.kind == "bossfire":
@@ -275,6 +292,8 @@ class GameLoop:
         best = int(getattr(self, "save", {}).get("best", 0) or 0)
         if best > 0:
             line += "   最高 {:06d}".format(best)
+        if getattr(p, "star_t", 0.0) > 0.0:
+            line += "   无敌 {:.1f}s".format(p.star_t)
         return line
 
     def colored_lines(self):
