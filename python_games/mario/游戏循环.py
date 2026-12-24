@@ -167,6 +167,24 @@ class GameLoop:
                     else:
                         self.hurt()
 
+    def foot_crumbles(self):
+        """踩着会碎的砖：把脚下那几格标记成「裂开中」。"""
+        p = self.player
+        if not p.on_ground or not self.crumbles:
+            return
+        row = int(math.floor(p.y + p.h + 0.05))
+        for c in p._cols():
+            if self.level.at(c, row) != CRUMBLE:
+                continue
+            for cr in self.crumbles:
+                if cr.row == row and cr.col == c:
+                    cr.touch()
+                    break
+
+    def handle_crumbles(self, dt):
+        for cr in self.crumbles:
+            cr.update(self, dt)
+
     def step(self, keys, dt=DT):
         if self.over or self.cleared:
             return
@@ -183,6 +201,8 @@ class GameLoop:
         if "f" in keys or "F" in keys:
             self.throw_fireball()
         self.handle_entities(dt)
+        self.foot_crumbles()
+        self.handle_crumbles(dt)
         self.pickup_coins()
         self.time_left = max(0.0, self.time_left - dt)
         if self.time_left <= 0.0:
@@ -238,6 +258,11 @@ class GameLoop:
             for k in range(int(round(mv.w))):
                 if 0 <= row < H and 0 <= col + k < W:
                     grid[row][col + k] = MOVER
+
+        for cr in getattr(self, "crumbles", []):
+            # 正在裂的砖画成红色的 x，塌掉的那一格地形里已经是空的
+            if cr.cracks() and 0 <= cr.row < H and 0 <= cr.col - gx < W:
+                grid[cr.row][cr.col - gx] = CRUMBLE_CRACK
 
         for e in self.entities:
             if not e.alive:
