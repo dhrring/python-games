@@ -68,6 +68,11 @@ SPIKY = "S"          # 刺壳龟：背上一圈尖刺，踩上去只会自己受
 SPIKY_SPEED = 1.0    # 刺壳龟走速（格/秒），比乌龟还慢一点
 SPIKY_SCORE = 100    # 干掉一只刺壳龟的分
 
+CRUMBLE = "C"        # 会碎的砖：踩上去就裂，过一会儿塌掉，再过一会儿自己长回来
+CRUMBLE_TIME = 0.7   # 站上去到塌掉的时间（秒），跑起来能一口气冲过去
+CRUMBLE_BACK = 3.2   # 塌掉之后多久重新长回来（秒）
+CRUMBLE_CRACK = "x"  # 裂开中的样子（画面上是红色的 x）
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -106,7 +111,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK])
+             STAR_BLOCK, CRUMBLE])
 
 COLORS = {
     "#": "94",
@@ -139,6 +144,8 @@ COLORS = {
     "^": "40",
     "S": "165",
     "V": "226",
+    "C": "250",
+    "x": "196",
 }
 
 
@@ -163,6 +170,7 @@ class Level:
             while len(r) < self.width:
                 r.append(EMPTY)
         self.ent_specs = []
+        self.crumble_specs = []
         self.spawn = (2.0, 1.0)
         self.flag = None
         self.coins_total = 0
@@ -195,6 +203,9 @@ class Level:
                     row[c] = EMPTY
                 elif ch == FLAG:
                     self.flag = (c, r)
+                elif ch == CRUMBLE:
+                    # 会碎的砖留在格子里（它就是地形），另外记一份位置给碎砖对象
+                    self.crumble_specs.append((c, r))
                 elif ch == COIN:
                     self.coins_total += 1
 
