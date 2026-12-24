@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""玩家与库巴的火球、无敌星、升降台与横移台这些「物件」。
+"""玩家与库巴的火球、无敌星、会碎的砖、升降台与横移台这些「物件」。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -272,3 +272,70 @@ class Mover:
     @property
     def dy(self):
         return 0.0
+
+
+class Crumble:
+    """会碎的砖（C）：站上去就裂开（画面上变成红色的 x），CRUMBLE_TIME 秒后塌掉。
+
+    塌掉之后 CRUMBLE_BACK 秒自己长回来，一关里可以反复踩；塌着的时候
+    那一格不再实心，站在上面的人和小怪都会掉下去。玩家要是正好掉在
+    那一格里，就等它离开再长回来，免得方块长在人身上。
+    """
+
+    kind = "crumble"
+
+    def __init__(self, col, row):
+        self.col = int(col)
+        self.row = int(row)
+        self.x = float(col)
+        self.y = float(row)
+        self.w = 1.0
+        self.h = 1.0
+        self.timer = None       # 玩家踩上来之后开始倒数，None 表示还没人踩
+        self.back = 0.0         # 塌掉之后还要多久长回来
+        self.broken = False
+
+    def cracks(self):
+        """是不是正在裂（已经踩上去了但还没塌）。"""
+        return (not self.broken) and self.timer is not None
+
+    def touch(self):
+        """玩家踩上来：开始倒计时。已经在倒计时或者已经塌了就不再重置。"""
+        if self.broken or self.timer is not None:
+            return False
+        self.timer = CRUMBLE_TIME
+        return True
+
+    def _player_inside(self, game):
+        p = getattr(game, "player", None)
+        if p is None:
+            return False
+        return (p.x < self.col + 1.0 and self.col < p.x + p.w and
+                p.y < self.row + 1.0 and self.row < p.y + p.h)
+
+    def update(self, game, dt):
+        """推一帧；返回 True 表示这一帧塌掉或者长回来了。"""
+        lvl = game.level
+        if self.broken:
+            self.back -= dt
+            if self.back > 0.0:
+                return False
+            if self._player_inside(game):
+                self.back = 0.0      # 人还卡在这一格里，等它走了再长
+                return False
+            if lvl.at(self.col, self.row) != EMPTY:
+                return False         # 这一格被别的东西占了（比如被顶成了别的块）
+            lvl.put(self.col, self.row, CRUMBLE)
+            self.broken = False
+            self.timer = None
+            return True
+        if self.timer is None:
+            return False
+        self.timer -= dt
+        if self.timer > 0.0:
+            return False
+        lvl.put(self.col, self.row, EMPTY)
+        self.broken = True
+        self.back = CRUMBLE_BACK
+        self.timer = None
+        return True
