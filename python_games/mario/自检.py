@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """终端马里奥的自检入口（python3 马里奥.py --check 时由引擎加载）。
 
-用例按版本切成六组放在 自检一.py～自检六.py，避免单文件过长；
-这里只负责注入引擎符号、提供 check 回调、跑完六组并汇总。
+用例按版本切成七组放在 自检一.py～自检七.py，避免单文件过长；
+这里只负责注入引擎符号、提供 check 回调、跑完七组并汇总。
 """
 
 import math
@@ -13,16 +13,19 @@ from 自检三 import prepare as _p3, run as _r3
 from 自检四 import prepare as _p4, run as _r4
 from 自检五 import prepare as _p5, run as _r5
 from 自检六 import prepare as _p6, run as _r6
+from 自检七 import prepare as _p7, run as _r7
 
 
-NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire", "drive", "clamp",
-         "H", "W", "DT", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
+NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire", "Crumble",
+         "drive", "clamp",
+         "H", "W", "DT", "EMPTY", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
          "WALK_MAX", "RUN_MAX", "FALL_MAX_W", "WATER_DRAG", "FISH_RANGE", "FISH_AMP",
          "BOSS", "BOSS_HP", "BOSS_H", "BOSS_HIT_SCORE", "BOSS_SCORE",
          "CLOCK_BLOCK", "CLOCK_TIME", "ONEUP_COINS", "MOVER", "PARA",
          "SPIKY", "SPIKY_SPEED", "SPIKY_SCORE", "SHELL_SPEED", "COLORS",
          "SAVE_VERSION", "default_save", "load_save", "write_save", "record_clear",
-         "SOLID", "Star", "STAR_BLOCK", "STAR_TIME", "STAR_SCORE", "STAR_KILL")
+         "SOLID", "Star", "STAR_BLOCK", "STAR_TIME", "STAR_SCORE", "STAR_KILL",
+         "CRUMBLE", "CRUMBLE_TIME", "CRUMBLE_BACK")
 
 
 def run(M):
@@ -42,7 +45,8 @@ def run(M):
             print("  FAIL " + name)
 
     print("自检开始")
-    for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5), (_p6, _r6)):
+    for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5), (_p6, _r6),
+                         (_p7, _r7)):
         prepare(engine)
         run(check)
 
