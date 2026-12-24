@@ -164,16 +164,16 @@ def run(check):
         g217.step(keys217)
     check("2-1" in g217.hud() and not g217.over, "2-1 脚本跑 180 帧不崩")
 
-    # ---- v0.10.0：进度链条 1-9 → 2-1 ----
+    # ---- v0.10.0：进度链条 1-9 → 2-1（v0.11.0 起 2-1 后面又接了 2-2） ----
     data218 = default_save()
     data218, nxt218 = record_clear(data218, "2-1", 3000)
-    check(nxt218 is None, "2-1 是当前最后一关，后面没有下一关")
-    check(data218["unlocked"] == "1-1", "打最后一关不会把起点往回写")
+    check(nxt218 == "2-2", "打完 2-1 解锁 2-2 断桥工坊")
+    check(data218["unlocked"] == "2-2", "解锁进度往前走走到 2-2")
 
     g219 = Game(load_level("2-1"))
     g219.player.x = float(g219.level.flag[0]) + 2.0
     g219.step(set())
-    check(g219.cleared and "全部关卡通关" in g219.message, "打完 2-1 提示全部关卡通关")
+    check(g219.cleared and "2-2" in g219.message, "打完 2-1 提示已解锁 2-2")
 
     g220 = Game(load_level("1-1"))
     g220.save = {"version": 1, "best": 0, "unlocked": "2-1", "clears": 9, "coins": 0}
