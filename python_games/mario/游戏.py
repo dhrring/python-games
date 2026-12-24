@@ -3,7 +3,8 @@
 
 主循环各帧的逻辑（实体推进、旗杆判定、画面渲染）在 游戏循环.py 的 GameLoop 里，
 两者由 马里奥.py 组合成 Game；v0.9.0 叠了一层存档：通关即记下最高分与下一关；
-v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不算数）。
+v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不算数）；
+v0.11.0 加了一组「会碎的砖」——踩上去裂、过会儿塌、再自己长回来。
 """
 
 import math
@@ -48,6 +49,7 @@ class GameBase:
         self.entities = [Entity(k, x, y) for (k, x, y) in lvl.ent_specs]
         self.lifts = [Lift(*spec) for spec in lvl.lift_specs]
         self.movers = [Mover(*spec) for spec in lvl.mover_specs]
+        self.crumbles = [Crumble(c, r) for (c, r) in lvl.crumble_specs]
         self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
         self.cleared = False
 
@@ -83,6 +85,10 @@ class GameBase:
         self.entities = [Entity(k, x, y) for (k, x, y) in self.level.ent_specs]
         self.lifts = [Lift(*spec) for spec in self.level.lift_specs]
         self.movers = [Mover(*spec) for spec in self.level.mover_specs]
+        self.crumbles = [Crumble(c, r) for (c, r) in self.level.crumble_specs]
+        for (c, r) in self.level.crumble_specs:
+            # 重新开跑时把塌掉的碎砖全部长回来，桥上不该留着上一把打出来的洞
+            self.level.put(c, r, CRUMBLE)
         self.time_left = 320.0
 
     def platforms(self):
