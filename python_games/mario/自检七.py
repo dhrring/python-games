@@ -124,12 +124,12 @@ def run(check):
 
     data = default_save()
     data, nxt = record_clear(data, "2-2", 5000)
-    check(nxt is None, "2-2 是当前最后一关，后面没有下一关")
+    check(nxt == "2-3", "打完 2-2 解锁 2-3 弹簧高塔")
 
     g8 = Game(load_level("2-2"))
     g8.player.x = float(g8.level.flag[0]) + 2.0
     g8.step(set())
-    check(g8.cleared and "全部关卡通关" in g8.message, "打完 2-2 提示全部关卡通关")
+    check(g8.cleared and "2-3" in g8.message, "打完 2-2 的提示里出现 2-3")
 
     g9 = Game(load_level("1-1"))
     g9.save = {"version": 1, "best": 0, "unlocked": "2-2", "clears": 10, "coins": 0}
