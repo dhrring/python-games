@@ -138,6 +138,10 @@ class Player:
         for _ in range(steps):
             self._move_x(level, dx / steps)
             self._move_y(level, game, dy / steps)
+            if dy > 0.0 and self.vy < 0.0:
+                # 这一小步踩到弹簧被弹起来了：这一帧剩下的下落量不再往下推，
+                # 否则同一帧里后面的小步会把人重新按回地面，把弹跳抹掉
+                break
 
     def _move_x(self, level, dx):
         if dx == 0.0:
@@ -168,6 +172,11 @@ class Player:
                 self.vy = 0.0
                 self.on_ground = True
                 self.riding = None
+                if any(level.at(c, row) == SPRING for c in cols):
+                    # 落点里有弹簧踏板：这一脚踩上去直接换成一次弹跳，弹得比普通跳高得多；
+                    # 弹簧跟地面齐平，所以跑着经过也会被弹起来，正好借势飞过深坑
+                    self.vy = -SPRING_POWER
+                    self.on_ground = False
             else:
                 lift = game.landing_lift(self, bottom_prev)
                 if lift is not None:
