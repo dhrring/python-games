@@ -73,6 +73,13 @@ CRUMBLE_TIME = 0.7   # 站上去到塌掉的时间（秒），跑起来能一口
 CRUMBLE_BACK = 3.2   # 塌掉之后多久重新长回来（秒）
 CRUMBLE_CRACK = "x"  # 裂开中的样子（画面上是红色的 x）
 
+SPRING = "Y"         # 弹簧踏板：落上去就被弹上天，比普通起跳高得多
+SPRING_POWER = 22.0  # 弹簧的弹起初速（格/秒），约 7.6 格高，够从地面直接上高台
+HOPPER = "J"         # 跳跳板栗仔：一边走一边隔一会儿蹦一下，在空中照样踩得死
+HOP_CD = 1.5         # 跳跳板栗仔两次起跳的间隔（秒）
+HOP_VY = 9.5         # 它那一蹦的初速（格/秒），约 1.4 格高
+HOPPER_SPEED = 1.9   # 跳跳板栗仔的走速，比普通板栗仔快一点
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -111,7 +118,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE])
+             STAR_BLOCK, CRUMBLE, SPRING])
 
 COLORS = {
     "#": "94",
@@ -146,6 +153,8 @@ COLORS = {
     "V": "226",
     "C": "250",
     "x": "196",
+    "Y": "51",
+    "J": "214",
 }
 
 
@@ -196,6 +205,9 @@ class Level:
                     row[c] = EMPTY
                 elif ch == SPIKY:
                     self.ent_specs.append(("spiky", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == HOPPER:
+                    self.ent_specs.append(("hopper", float(c), float(r)))
                     row[c] = EMPTY
                 elif ch == BOSS:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
