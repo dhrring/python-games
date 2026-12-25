@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、库巴。
+"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、库巴。
 
 常量与碰撞工具在 核心.py，玩家在 玩家.py；本模块只负责敌人自己的轨迹与状态。
 """
@@ -62,6 +62,12 @@ class Entity:
             self.w = 0.85
             self.h = 0.9
             self.spiky = True
+        elif kind == "hopper":
+            # 跳跳板栗仔：一路小跑，隔一会儿自己蹦一下，蹦在半空时踩头照样踩得死
+            self.vx = HOPPER_SPEED
+            self.hop_cd = HOP_CD
+            # 每只的起跳相位错开一点，免得一排跳跳板栗仔像在跳团体操
+            self.hop_t = HOP_CD * (0.2 + 0.8 * ((float(x) * 0.11) % 1.0))
 
     def to_shell(self):
         if self.state == "shell":
@@ -171,6 +177,19 @@ class Entity:
         self.vx = 1.2
         self.vy = 0.0
         self.on_ground = False
+
+    def update_hopper(self, level, dt):
+        """跳跳板栗仔：脚一沾地就隔 HOP_CD 秒蹦一下，走速比普通板栗仔快。
+
+        落地之后 Entity.move 会把 vy 归零，这里用「竖直速度基本停了」当作
+        「站在地上」，比 on_ground 标志可靠（那个标志只在落地那一下亮）。
+        """
+        self.hop_t -= dt
+        if self.hop_t <= 0.0 and abs(self.vy) < 0.5:
+            self.vy = -HOP_VY
+            self.hop_t = self.hop_cd
+            self.on_ground = False
+        self.move(level, dt)
 
     def update_boss(self, level, dt):
         """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
