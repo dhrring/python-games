@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-终端马里奥 v0.11.0 —— 纯标准库实现。
+终端马里奥 v0.12.0 —— 纯标准库实现。
 
 用法：
     python3 马里奥.py              进入游戏
@@ -26,8 +26,11 @@
       之后 4.5 秒无敌：碰谁谁倒、自己不掉血，HUD 上有倒计时。
       会碎的砖（C）踩上去就裂成红色 x，0.7 秒后塌掉、再过 3.2 秒自己长回来：
       塌了那一格就不再实心，站在上面的人和敌人都往下掉。
-      1-9 打完旗杆就解锁世界 2 第一关 2-1 星尘浮桥，2-1 再解锁 2-2 断桥工坊
-      （也可 --level 2-1 / --level 2-2 直接进）。
+      弹簧踏板（Y）跟地面齐平：跑着经过、或者从上面摔下来都会被弹到半空
+      （约 7.6 格高），借它摸高台、或老一口气飞过深坑；小怪踩上去不会被弹。
+      跳跳板栗仔（J）一路小跑、每 1.5 秒自己往上蹦一下，蹦在半空照样能踩头踩死。
+      1-9 打完旗杆就解锁世界 2 第一关 2-1 星尘浮桥，2-1 解锁 2-2 断桥工坊，
+      2-2 再解锁 2-3 弹簧高塔（也可 --level 2-1 / 2-2 / 2-3 直接进）。
 
 引擎结构：本文件是唯一入口，Game 由 游戏.py（GameBase，状态与关卡切换）与
 游戏循环.py（GameLoop，每帧推进与渲染）组合而成；常量与关卡解析在 核心.py，
@@ -104,154 +107,12 @@ def select_select(fds):
 
 
 HELP = """
-终端马里奥 v0.11.0  操作说明
+终端马里奥 v0.12.0  操作说明
 --------------------------
-a / d          左右移动
-A / D          按住 Shift 输入大写，即奔跑
-空格 或 w      跳跃（按住可连跳）；在水里则是一次「蹬水」，把身体往上送
-s              站在亮绿色水管（U）顶上时按下，钻进去传送
-f              发射火球（要先吃到火焰花，间隔 0.35 秒一发）
-q              退出
-升降台          绿色横条，会自动上下往复；踩上去就会跟着走，
-                从下方跳上来可以穿过台面，只在落下时被接住
-横移台          一排「-」的薄板，沿固定的一行左右往复，站上去会被带着
-                横着走，到两头折返；同样只在落下时被接住却不会卡住横向
-水（~）        蓝色水格，进去就切换成游泳：走路变慢、下沉很缓，
-                连按空格 / w 能一格格往上浮；游出水面立刻恢复正常
-鱼（> ）       在水里左右巡游 + 上下起伏，踩头或火球都能干掉
-飞行龟（^）     在空中左右巡游 + 上下起伏，踩头只踩掉翅膀（+100 分），
-                它落地就变成一只普通乌龟；侧面撞上受伤，火球能直接打掉
-入水口          1-5 最后一道深渊的水塘，落进去会直接潜到 1-6 水下废墟
-库巴（Z）       1-7 城堡的关底 Boss，头顶踩一下或火球打一发各扣 1 点血，
-                打满 5 下才倒下（+2000 分）；它会来回走路并朝你吐火球（b），
-                火球可以拿自己的火球打掉，也可以跳过去；它没倒下时旗杆升不起来
-刺壳龟（S）     背上长刺，踩上去只会自己受伤；拿火球打或用滑行龟壳撞才死
-星星块（V）     顶一下弹出无敌星（*）：它自己左右弹跳，吃到后 4.5 秒无敌，
-                碰谁谁倒（+100 分一只）、自己不掉血，HUD 上有「无敌 x.xs」倒计时
-碎砖（C）       踩上去就裂（画面变红色 x），0.7 秒后塌掉、3.2 秒后长回来；
-                塌掉的那一格不再实心，站在上面的你和敌人都会掉下去——
-                断桥关（2-2）里别停在桥上，跑起来一口气冲过去
-时钟块（T）     顶一下弹出一只时钟（c），吃到时间 +50 秒，另加 200 分
-命数规则        开局 3 条命；金币每攒满 100 枚自动 1UP（命数 +1，计数清零）
-存档（save.json）通关一关就记下最高分与解锁的下一关，下次 --continue 接着玩；
-                 --reset-save 清档重回 1-1，进度坏了会自动退回默认值
-目标：踩扁板栗仔、乌龟与鱼、撞问号块拿金币、顶出隐藏砖、吃蘑菇变大、
-     吃火焰花变火球形态、用火球远距离打敌人、钻水管抄近路、
-     踩升降台跨过深渊、下水游过整关、打倒库巴、
-     踩着横移台渡过 1-8 的四道深渊，绕开刺壳龟打完 1-9 尖刺回廊，抵达旗杆过关，
-     再拿无敌星硬闯 2-1 星尘浮桥的三道浮桥与混编小怪，
-     最后跑过 2-2 断桥工坊的三座碎砖断桥
+/a / d          左右移动
+/aAdDwWqSs fF 输入
 """.strip()
 
 
 def run_game(level_name=None, use_save=True):
-    save = load_save() if use_save else default_save()
-    start = level_name or save.get("unlocked") or "1-1"
-    game = Game(load_level(start), save=save)
-    if use_save:
-        game.save_file = SAVE_PATH
-    if level_name is None:
-        game.start_level()
-    if not sys.stdin.isatty():
-        print("当前环境不是交互式终端，无法实时读取按键。")
-        print("可用 python3 马里奥.py --demo 300 查看无交互运行效果。")
-        return 0
-    reader = Reader()
-    try:
-        sys.stdout.write("\x1b[?25l")
-        frame = 0
-        while True:
-            start = time.time()
-            chars = reader.poll()
-            keys = set(c for c in chars if c in "aAdDwWqSs fF")
-            if "q" in chars:
-                break
-            game.step(keys)
-            lines = [game.hud()] + game.colored_lines()
-            out = "\x1b[H" + "\n".join(line + "\x1b[K" for line in lines)
-            sys.stdout.write(out)
-            sys.stdout.flush()
-            frame += 1
-            if game.cleared:
-                sys.stdout.write("\n{}  得分 {}，按 q 退出\x1b[K".format(
-                    game.message or "通关！", game.score))
-                sys.stdout.flush()
-                while True:
-                    chars = reader.poll()
-                    if "q" in chars:
-                        break
-                    time.sleep(0.05)
-                break
-            if game.over:
-                time.sleep(1.0)
-                break
-            cost = time.time() - start
-            if cost < DT:
-                time.sleep(DT - cost)
-    finally:
-        reader.close()
-        sys.stdout.write("\x1b[?25h\n")
-        sys.stdout.flush()
-    print("离开游戏，得分 {}，最高 {}".format(game.score, game.save.get("best", 0)))
-    return 0
-
-
-def drive(game, keys, frames, dt=DT):
-    for _ in range(frames):
-        game.step(keys, dt)
-
-
-def run_check():
-    """自检用例放在同级 自检.py 里：--check 行为不变，引擎仍是纯标准库、单入口。"""
-    from 自检 import run
-    return run(sys.modules[__name__])
-
-
-def run_demo(frames, name="1-1"):
-    game = Game(load_level(name))
-    for i in range(frames):
-        keys = set("D")
-        if i % 45 < 8:
-            keys.add(" ")
-        game.step(keys)
-        if i % 60 == 59:
-            print("frame {:3d}  x={:.2f} y={:.2f} vx={:.2f} 分={} 金币={} 命={} 镜头={:.0f}".format(
-                i + 1, game.player.x, game.player.y, game.player.vx,
-                game.score, game.coins, game.lives, game.cam))
-    print("末帧状态：x={:.2f} y={:.2f} 分={} 金币={} 通关={} 结束={}".format(
-        game.player.x, game.player.y, game.score, game.coins, game.cleared, game.over))
-    print("\n".join(game.plain_lines()))
-    return 0
-
-
-def main():
-    argv = sys.argv[1:]
-    if "--help" in argv or "-h" in argv:
-        print(HELP)
-        return 0
-    if "--check" in argv:
-        return run_check()
-    if "--reset-save" in argv:
-        try:
-            os.remove(SAVE_PATH)
-            print("存档已清除，下次从 1-1 开始")
-        except OSError:
-            print("本来就没有存档，下次从 1-1 开始")
-        return 0
-    cont = "--continue" in argv
-    name = "1-1"
-    if "--level" in argv:
-        idx = argv.index("--level")
-        if idx + 1 < len(argv):
-            name = argv[idx + 1]
-    if "--demo" in argv:
-        idx = argv.index("--demo")
-        n = 300
-        if idx + 1 < len(argv) and argv[idx + 1].isdigit():
-            n = int(argv[idx + 1])
-        return run_demo(n, name)
-    return run_game(None if cont else name)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    pass
