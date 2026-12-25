@@ -38,7 +38,7 @@ class GameLoop:
                             e.alive = False
                             o.alive = False
                         continue
-                    if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky"):
+                    if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky", "hopper"):
                         continue
                     if overlapping(e, o):
                         e.alive = False
@@ -58,6 +58,8 @@ class GameLoop:
                 continue
             if e.kind == "cheep":
                 e.update_cheep(self.level, dt)
+            elif e.kind == "hopper":
+                e.update_hopper(self.level, dt)
             elif e.kind == "para":
                 e.update_para(self.level, dt)
             elif e.kind == "boss":
@@ -77,7 +79,7 @@ class GameLoop:
                 e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
-                    if o is e or not o.alive or o.kind not in ("goomba", "spiky"):
+                    if o is e or not o.alive or o.kind not in ("goomba", "spiky", "hopper"):
                         continue
                     if overlapping(e, o):
                         o.alive = False
@@ -101,7 +103,7 @@ class GameLoop:
                 self.score += 200
                 self.message = "吃到时钟，时间 +50 秒"
                 continue
-            if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky"):
+            if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky", "hopper"):
                 # 无敌星还没过：不管从哪边撞上，倒下的都是对方
                 e.alive = False
                 self.score += STAR_KILL
@@ -139,7 +141,7 @@ class GameLoop:
                 # 背上全是刺：从哪边碰上都只有自己受伤，踩是踩不死的
                 self.hurt()
                 continue
-            if e.kind == "goomba":
+            if e.kind == "goomba" or e.kind == "hopper":
                 if stomp:
                     e.alive = False
                     self.score += 100
@@ -281,6 +283,8 @@ class GameLoop:
                 paint(e.x, e.y, PARA, True)
             elif e.kind == "spiky":
                 paint(e.x, e.y, SPIKY, True)
+            elif e.kind == "hopper":
+                paint(e.x, e.y, HOPPER, True)
             elif e.kind == "star":
                 paint(e.x, e.y, "*", False)
             elif e.kind == "fire":
