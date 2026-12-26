@@ -38,7 +38,10 @@ class GameLoop:
                             e.alive = False
                             o.alive = False
                         continue
-                    if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky", "hopper"):
+                    if o.kind == "piranha" and not o.out:
+                        continue     # 还缩在管子里，火球打不着
+                    if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
+                                      "piranha"):
                         continue
                     if overlapping(e, o):
                         e.alive = False
@@ -60,6 +63,8 @@ class GameLoop:
                 e.update_cheep(self.level, dt)
             elif e.kind == "hopper":
                 e.update_hopper(self.level, dt)
+            elif e.kind == "piranha":
+                e.update_piranha(self.level, dt, p)
             elif e.kind == "para":
                 e.update_para(self.level, dt)
             elif e.kind == "boss":
@@ -79,11 +84,16 @@ class GameLoop:
                 e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
-                    if o is e or not o.alive or o.kind not in ("goomba", "spiky", "hopper"):
+                    if o is e or not o.alive or o.kind not in ("goomba", "spiky", "hopper",
+                                                              "piranha"):
+                        continue
+                    if o.kind == "piranha" and not o.out:
                         continue
                     if overlapping(e, o):
                         o.alive = False
                         self.score += 100
+            if e.kind == "piranha" and not e.out:
+                continue     # 缩在管子里那半秒不参与碰撞，免得凭空把人撞掉一条命
             if not overlapping(p, e):
                 continue
             stomp = p.vy > 1.0 and (p.y + p.h) - e.y < 0.9
@@ -103,7 +113,8 @@ class GameLoop:
                 self.score += 200
                 self.message = "吃到时钟，时间 +50 秒"
                 continue
-            if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky", "hopper"):
+            if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
+                                            "piranha"):
                 # 无敌星还没过：不管从哪边撞上，倒下的都是对方
                 e.alive = False
                 self.score += STAR_KILL
@@ -139,6 +150,10 @@ class GameLoop:
                 continue
             if e.kind == "spiky":
                 # 背上全是刺：从哪边碰上都只有自己受伤，踩是踩不死的
+                self.hurt()
+                continue
+            if e.kind == "piranha":
+                # 花头上没地方下脚：从上面落下也照样是咬你一口
                 self.hurt()
                 continue
             if e.kind == "goomba" or e.kind == "hopper":
@@ -285,6 +300,10 @@ class GameLoop:
                 paint(e.x, e.y, SPIKY, True)
             elif e.kind == "hopper":
                 paint(e.x, e.y, HOPPER, True)
+            elif e.kind == "piranha":
+                # 缩在管子里就不画，探出头来才看得见那一朵红花
+                if e.out:
+                    paint(e.x, e.y, PIRANHA, True)
             elif e.kind == "star":
                 paint(e.x, e.y, "*", False)
             elif e.kind == "fire":
