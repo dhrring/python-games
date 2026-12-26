@@ -80,6 +80,17 @@ HOP_CD = 1.5         # 跳跳板栗仔两次起跳的间隔（秒）
 HOP_VY = 9.5         # 它那一蹦的初速（格/秒），约 1.4 格高
 HOPPER_SPEED = 1.9   # 跳跳板栗仔的走速，比普通板栗仔快一点
 
+ICE = "I"            # 冰面：照样能站，但踩上去刹不住车、拐弯也拖泥带水
+ICE_FRICTION = 0.14  # 冰上的摩擦力只剩陆地的 14%，松开键会一路滑出去
+ICE_ACCEL = 0.70     # 冰上起步 / 变向的加速度也打七折，想快跑得先滑两步
+
+PIRANHA = "p"        # 食人花：从水管里探出头的花，踩不得，只能绕开或拿火球打
+PIRANHA_HIDE = 1.8   # 缩回管子里休息多久（秒）
+PIRANHA_OUT_T = 1.5  # 探头之后在外头待多久（秒）
+PIRANHA_RISE = 0.35  # 探头 / 缩回去各要多久（秒）
+PIRANHA_SAFE = 1.7   # 玩家离管子这么近（格）时它就不冒头，免得贴脸突袭
+PIRANHA_SCORE = 100  # 火球打掉一朵食人花的分
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -118,7 +129,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE, SPRING])
+             STAR_BLOCK, CRUMBLE, SPRING, ICE])
 
 COLORS = {
     "#": "94",
@@ -155,6 +166,8 @@ COLORS = {
     "x": "196",
     "Y": "51",
     "J": "214",
+    "I": "159",
+    "p": "35",
 }
 
 
@@ -208,6 +221,10 @@ class Level:
                     row[c] = EMPTY
                 elif ch == HOPPER:
                     self.ent_specs.append(("hopper", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == PIRANHA:
+                    # 食人花写在水管顶上那一格：它是从管口里冒出来的，不占这块地形
+                    self.ent_specs.append(("piranha", float(c), float(r)))
                     row[c] = EMPTY
                 elif ch == BOSS:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
