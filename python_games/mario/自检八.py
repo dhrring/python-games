@@ -172,12 +172,12 @@ def run(check):
 
     data = default_save()
     data, nxt = record_clear(data, "2-3", 5000)
-    check(nxt is None, "2-3 是当前最后一关，后面没有下一关")
+    check(nxt == "2-4", "打完 2-3 解锁 2-4 冰封花圃（v0.13.0 接上的一关）")
 
     g15 = Game(load_level("2-3"))
     g15.player.x = float(g15.level.flag[0]) + 2.0
     g15.step(set())
-    check(g15.cleared and "全部关卡通关" in g15.message, "打完 2-3 提示全部关卡通关")
+    check(g15.cleared and "2-4" in g15.message, "打完 2-3 的提示里出现 2-4")
 
     g16 = Game(load_level("1-1"))
     g16.save = {"version": 1, "best": 0, "unlocked": "2-3", "clears": 12, "coins": 0}
