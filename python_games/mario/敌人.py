@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、库巴。
+"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、食人花、库巴。
 
 常量与碰撞工具在 核心.py，玩家在 玩家.py；本模块只负责敌人自己的轨迹与状态。
 """
@@ -68,6 +68,18 @@ class Entity:
             self.hop_cd = HOP_CD
             # 每只的起跳相位错开一点，免得一排跳跳板栗仔像在跳团体操
             self.hop_t = HOP_CD * (0.2 + 0.8 * ((float(x) * 0.11) % 1.0))
+        elif kind == "piranha":
+            # 食人花：写在水管顶上那一格，平时整棵缩在管子里，隔一会儿探头喘口气
+            self.w = 0.8
+            self.h = 0.95
+            self.vx = 0.0
+            self.vy = 0.0
+            self.base_y = float(y)          # 完全探出头时脑袋所在的那一格
+            self.drop = self.h * 1.05       # 缩回管子里时整体下移多少
+            self.y = self.base_y + self.drop
+            self.state = "hidden"
+            self.timer = PIRANHA_HIDE
+            self.t = 0.0
 
     def to_shell(self):
         if self.state == "shell":
@@ -190,6 +202,62 @@ class Entity:
             self.hop_t = self.hop_cd
             self.on_ground = False
         self.move(level, dt)
+
+    def far_from(self, player):
+        """玩家是不是离这根管子足够远（近了食人花就不冒头，免得贴脸偷袭）。"""
+        if player is None:
+            return True
+        gap = abs((player.x + player.w * 0.5) - (self.x + self.w * 0.5))
+        return gap >= PIRANHA_SAFE
+
+    @property
+    def out(self):
+        """是不是已经探出去一半以上：这个高度才画出来、也才算能撞到人。"""
+        if self.kind != "piranha":
+            return True
+        return self.y < self.base_y + self.drop * 0.5
+
+    def update_piranha(self, level, dt, player=None):
+        """食人花：缩在管子里歇 PIRANHA_HIDE 秒 → 探出头待 PIRANHA_OUT_T 秒 → 缩回去。
+
+        玩家贴到管口旁边时它就不冒头（计时先囤着），等走开再出来；
+        整棵花不吃重力、不左右走，位置只在竖直方向上下那一点点。
+        """
+        self.t += dt
+        if self.state == "hidden":
+            self.y = self.base_y + self.drop
+            if self.far_from(player):
+                self.timer -= dt
+            else:
+                self.timer = max(self.timer, 0.5)
+            if self.timer <= 0.0:
+                self.state = "rising"
+                self.timer = PIRANHA_RISE
+        elif self.state == "rising":
+            self.timer -= dt
+            if self.timer <= 0.0:
+                self.state = "out"
+                self.timer = PIRANHA_OUT_T
+                self.y = self.base_y
+            else:
+                frac = 1.0 - self.timer / PIRANHA_RISE
+                self.y = self.base_y + self.drop * (1.0 - frac)
+        elif self.state == "out":
+            self.y = self.base_y
+            self.timer -= dt
+            if self.timer <= 0.0:
+                self.state = "lowering"
+                self.timer = PIRANHA_RISE
+        else:
+            self.timer -= dt
+            if self.timer <= 0.0:
+                self.state = "hidden"
+                self.timer = PIRANHA_HIDE
+                self.y = self.base_y + self.drop
+            else:
+                frac = 1.0 - self.timer / PIRANHA_RISE
+                self.y = self.base_y + self.drop * frac
+        self.on_ground = False
 
     def update_boss(self, level, dt):
         """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""

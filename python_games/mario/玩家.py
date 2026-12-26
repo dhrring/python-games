@@ -27,6 +27,7 @@ class Player:
         self.riding = None      # 脚下踩着的升降台（None 表示踩在地面或空中）
         self.in_water = False   # 身体下半部分泡在水里
         self.swim_cd = 0.0      # 蹬水冷却：两次上浮的最短间隔
+        self.on_ice = False     # 脚底踩在冰面上：摩擦力只剩一点点，松开键会滑出去
 
     def check_water(self, level):
         """身体下半部分碰到水格就算在水中（只泡到脚尖时不算，避免刚出水面就变慢）。"""
@@ -39,6 +40,13 @@ class Player:
                 if level.at(c, r) == WATER:
                     return True
         return False
+
+    def check_ice(self, level):
+        """脚底下那一格是不是冰面：只有站在地上时才作数（空中自然不算滑）。"""
+        if level is None:
+            return False
+        row = int(math.floor(self.y + self.h + 0.05))
+        return any(level.at(c, row) == ICE for c in self._cols())
 
     def _rows(self):
         return range(int(math.floor(self.y + 1e-6)),
@@ -97,17 +105,23 @@ class Player:
             # 水里划水：上限与加速度都打折，抠着走不快也刹不住
             maxv *= WATER_DRAG
             rate *= WATER_DRAG
+        # 冰面：脚底下是冰就几乎刹不住车，起步和变向也拖泥带水
+        on_ice = self.on_ground and self.check_ice(game.level)
+        self.on_ice = on_ice
+        fric = FRICTION * (ICE_FRICTION if on_ice else 1.0)
+        if on_ice:
+            rate *= ICE_ACCEL
         if left != right:
             self.facing = -1 if left else 1
             self.vx += rate * self.facing * dt
             self.vx = clamp(self.vx, -maxv, maxv)
         else:
-            if abs(self.vx) <= FRICTION * dt:
+            if abs(self.vx) <= fric * dt:
                 self.vx = 0.0
             else:
-                self.vx -= math.copysign(FRICTION * dt, self.vx)
+                self.vx -= math.copysign(fric * dt, self.vx)
         if not running and abs(self.vx) > WALK_MAX:
-            self.vx -= math.copysign(min(FRICTION * dt, abs(self.vx) - WALK_MAX), self.vx)
+            self.vx -= math.copysign(min(fric * dt, abs(self.vx) - WALK_MAX), self.vx)
 
         if in_water:
             # 水里没有“落地”这回事：按一次空格 / w 蹬一次水往上一冲
