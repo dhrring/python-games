@@ -224,9 +224,23 @@ class GameLoop:
         self.time_left = max(0.0, self.time_left - dt)
         if self.time_left <= 0.0:
             self.lose_life()
+        p = self.player
         if p.y > H + 1:
             self.lose_life()
-        self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, self.level.width - W))
+            p = self.player
+        if self.lava_touch():
+            # 岩浆不实心，碰一下就当场掉命；掉命之后人回到出生点，这一帧就到这里
+            self.lose_life("掉进岩浆里了")
+            p = self.player
+        limit = max(0.0, self.level.width - W)
+        if self.scroll_speed > 0.0:
+            # 强制卷轴：屏幕自己往右推，推到关底就停住不再加码
+            self.scroll_x = min(self.scroll_x + self.scroll_speed * dt, limit)
+        self.cam = clamp(max(p.x - W * 0.4, getattr(self, "scroll_x", 0.0)), 0.0, limit)
+        if self.scroll_speed > 0.0 and p.x + p.w * 0.5 < self.cam:
+            # 跑得比卷轴慢，被左侧的卷轴追上来挤出画面：这一下照样算掉一条命
+            self.lose_life("被卷轴挤出了画面左边缘")
+            return
         if self.level.flag:
             if p.x + p.w >= self.level.flag[0] + 0.05:
                 if self.has_live_boss():
@@ -342,6 +356,11 @@ class GameLoop:
             line += "   最高 {:06d}".format(best)
         if getattr(p, "star_t", 0.0) > 0.0:
             line += "   无敌 {:.1f}s".format(p.star_t)
+        if getattr(self, "scroll_speed", 0.0) > 0.0:
+            # 强制卷轴关：告诉玩家推屏速度，贴到左边缘就提醒一句
+            line += "   卷轴 {:.1f} 格/秒".format(self.scroll_speed)
+            if p.x - self.cam < 8.0:
+                line += " 逼近!"
         return line
 
     def colored_lines(self):
