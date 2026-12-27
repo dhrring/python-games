@@ -4,7 +4,8 @@
 主循环各帧的逻辑（实体推进、旗杆判定、画面渲染）在 游戏循环.py 的 GameLoop 里，
 两者由 马里奥.py 组合成 Game；v0.9.0 叠了一层存档：通关即记下最高分与下一关；
 v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不算数）；
-v0.11.0 加了一组「会碎的砖」——踩上去裂、过会儿塌、再自己长回来。
+v0.11.0 加了一组「会碎的砖」——踩上去裂、过会儿塌、再自己长回来；
+v0.14.0 又加了强制卷轴（整关往右推屏、被追到左边缘掉命）与岩浆（碰一下当场掉命）。
 """
 
 import math
@@ -50,6 +51,8 @@ class GameBase:
         self.lifts = [Lift(*spec) for spec in lvl.lift_specs]
         self.movers = [Mover(*spec) for spec in lvl.mover_specs]
         self.crumbles = [Crumble(c, r) for (c, r) in lvl.crumble_specs]
+        self.scroll_speed = lvl.scroll_speed   # 换关之后卷轴也换成新关那一档（旧关卡是 0）
+        self.scroll_x = 0.0
         self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
         self.cleared = False
 
@@ -90,6 +93,20 @@ class GameBase:
             # 重新开跑时把塌掉的碎砖全部长回来，桥上不该留着上一把打出来的洞
             self.level.put(c, r, CRUMBLE)
         self.time_left = 320.0
+        # 强制卷轴：每局（含掉命重开）都从左边界重新推，不会把人一开局就挤出去
+        self.scroll_speed = self.level.scroll_speed
+        self.scroll_x = 0.0
+
+    def lava_touch(self):
+        """玩家身上有没有哪一格踩进了岩浆：岩浆不实心，碰一下就是掉命。"""
+        p = self.player
+        if p is None:
+            return False
+        for r in p._rows():
+            for c in p._cols():
+                if self.level.at(c, r) == LAVA:
+                    return True
+        return False
 
     def platforms(self):
         """所有可站的单向平台：升降台 + 横移台。"""
@@ -196,11 +213,11 @@ class GameBase:
             return name
         return self.level.name
 
-    def lose_life(self):
+    def lose_life(self, message=None):
         self.lives -= 1
         if self.lives <= 0:
             self.over = True
             self.message = "游戏结束，按 q 退出"
             return
         self.respawn()
-        self.message = "掉了一条命，重新开始"
+        self.message = message or "掉了一条命，重新开始"
