@@ -185,15 +185,14 @@ def run(check):
 
     data = default_save()
     data, nxt = record_clear(data, "2-4", 5000)
-    check(nxt is None, "2-4 是当前最后一关，后面没有下一关")
+    check(nxt == "2-5", "打完 2-4 解锁 2-5 熔岩奔逃（v0.14.0 接上的一关）")
 
     g11 = Game(load_level("2-4"))
     g11.player.x = float(g11.level.flag[0]) + 2.0
     g11.step(set())
-    check(g11.cleared and "全部关卡通关" in g11.message, "打完 2-4 提示全部关卡通关")
+    check(g11.cleared and "2-5" in g11.message, "打完 2-4 的提示里出现 2-5")
 
     g12 = Game(load_level("1-1"))
     g12.save = {"version": 1, "best": 0, "unlocked": "2-4", "clears": 13, "coins": 0}
     g12.start_level()
     check(g12.level.name == "2-4", "--continue 能直接接着从 2-4 开始")
-
