@@ -91,6 +91,9 @@ PIRANHA_RISE = 0.35  # 探头 / 缩回去各要多久（秒）
 PIRANHA_SAFE = 1.7   # 玩家离管子这么近（格）时它就不冒头，免得贴脸突袭
 PIRANHA_SCORE = 100  # 火球打掉一朵食人花的分
 
+LAVA = "L"           # 岩浆：不实心也踩不住，碰一下就当场掉命，比深坑还狠
+SCROLL_DEFAULT = 0.0 # 关卡默认不卷轴；写了 `scroll 3.4` 才会自己往右推屏
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -168,6 +171,7 @@ COLORS = {
     "J": "214",
     "I": "159",
     "p": "35",
+    "L": "202",
 }
 
 
@@ -180,12 +184,14 @@ def clamp(v, lo, hi):
 
 
 class Level:
-    def __init__(self, name, text, warps=None, lifts=None, movers=None):
+    def __init__(self, name, text, warps=None, lifts=None, movers=None, scroll=0.0):
         rows = [list(line) for line in text.splitlines()]
         self.name = name
         self.warps = dict(warps or {})
         self.lift_specs = list(lifts or [])
         self.mover_specs = list(movers or [])
+        # 强制卷轴：大于 0 时画面自己按这个速度（格/秒）往右推，被挤出左边缘就掉命
+        self.scroll_speed = max(0.0, float(scroll or 0.0))
         self.rows = rows
         self.width = max(len(r) for r in rows) if rows else 0
         for r in self.rows:
@@ -274,6 +280,7 @@ def build_rows(text):
     warps = {}
     lifts = []
     movers = []
+    scroll = SCROLL_DEFAULT
     lines = []
     for raw in text.splitlines():
         line = raw.split(";")[0].strip()
@@ -286,6 +293,10 @@ def build_rows(text):
     for parts in lines:
         op = parts[0]
         if op == "width":
+            continue
+        if op == "scroll":
+            # scroll <格/秒>：这一关强制卷轴，画面自己往右推
+            scroll = float(parts[1])
             continue
         if op in ("fill", "tile"):
             ch = parts[1]
@@ -347,15 +358,15 @@ def build_rows(text):
             row = int(parts[2])
             if 0 <= row < H and 0 <= col < width:
                 rows[row][col] = FISH
-    return ["".join(r) for r in rows], warps, lifts, movers
+    return ["".join(r) for r in rows], warps, lifts, movers, scroll
 
 
 def load_level(name):
     spec = os.path.join(LEVEL_DIR, name + ".spec")
     if os.path.exists(spec):
         with open(spec, "r", encoding="utf-8") as f:
-            rows, warps, lifts, movers = build_rows(f.read())
-            return Level(name, "\n".join(rows), warps, lifts, movers)
+            rows, warps, lifts, movers, scroll = build_rows(f.read())
+            return Level(name, "\n".join(rows), warps, lifts, movers, scroll)
     path = os.path.join(LEVEL_DIR, name + ".txt")
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
