@@ -26,7 +26,7 @@ def _lava_cells(lv):
 
 
 def _jump_run(lv_name, x, y, jump_frame, frames, vx=None):
-    """带初速往右跑，在第 jump_frame 帧按一次跳，落点看能不能越过岩浆坑。"""
+    """带着初速往右跑，在第 jump_frame 帧按一次跳，落点看能不能越过岩浆坑。"""
     g, p = _bare(lv_name, x, y, RUN_MAX if vx is None else vx)
     for i in range(frames):
         keys = {"d", "D"}
