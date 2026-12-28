@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """终端马里奥的自检入口（python3 马里奥.py --check 时由引擎加载）。
 
-用例按版本切成十组放在 自检一.py～自检十.py，避免单文件过长；
-这里只负责注入引擎符号、提供 check 回调、跑完十组并汇总。
+用例按版本切成十一组放在 自检一.py～自检十一.py，避免单文件过长；
+这里只负责注入引擎符号、提供 check 回调、跑完十一组并汇总。
 """
 
 import math
@@ -17,11 +17,12 @@ from 自检七 import prepare as _p7, run as _r7
 from 自检八 import prepare as _p8, run as _r8
 from 自检九 import prepare as _p9, run as _r9
 from 自检十 import prepare as _p10, run as _r10
+from 自检十一 import prepare as _p11, run as _r11
 
 
 NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire", "Crumble",
          "drive", "clamp",
-         "H", "W", "DT", "EMPTY", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
+         "H", "W", "FPS", "DT", "EMPTY", "WATER", "FISH", "FIRE_BLOCK", "PIPE_IN", "USED",
          "WALK_MAX", "RUN_MAX", "FALL_MAX_W", "WATER_DRAG", "FISH_RANGE", "FISH_AMP",
          "BOSS", "BOSS_HP", "BOSS_H", "BOSS_HIT_SCORE", "BOSS_SCORE",
          "CLOCK_BLOCK", "CLOCK_TIME", "ONEUP_COINS", "MOVER", "PARA",
@@ -33,7 +34,10 @@ NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire"
          "ICE", "ICE_FRICTION", "ICE_ACCEL",
          "PIRANHA", "PIRANHA_HIDE", "PIRANHA_OUT_T", "PIRANHA_RISE", "PIRANHA_SAFE",
          "PIRANHA_SCORE", "PIPE",
-         "LAVA", "SCROLL_DEFAULT", "Level", "GROUND")
+         "LAVA", "SCROLL_DEFAULT", "Level", "GROUND",
+         "GATE", "GATE_ON", "SWITCH_BLOCK", "POWER_TIME",
+         "CANNON", "CANNON_CD", "CANNON_RANGE", "CANNON_SCORE",
+         "BALL", "BALL_SPEED", "BALL_LIFE", "BALL_SCORE", "Ball")
 
 
 def run(M):
@@ -54,7 +58,7 @@ def run(M):
 
     print("自检开始")
     for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5), (_p6, _r6),
-                         (_p7, _r7), (_p8, _r8), (_p9, _r9), (_p10, _r10)):
+                         (_p7, _r7), (_p8, _r8), (_p9, _r9), (_p10, _r10), (_p11, _r11)):
         prepare(engine)
         run(check)
 
