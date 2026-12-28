@@ -159,17 +159,17 @@ def run(check):
     check(g10.frame >= 150 and len(g10.plain_lines()) == H and "2-5" in g10.hud(),
           "2-5 脚本跑了一百多帧不崩，画面 15 行与 HUD 都在")
 
-    # ---- v0.14.0：进度链接到 2-5 ----
+    # ---- v0.14.0：进度链接到 2-5（v0.15.0 起 2-5 之后还有 2-6）----
     data = default_save()
     data, nxt = record_clear(data, "2-4", 5000)
     check(nxt == "2-5", "打完 2-4 解锁 2-5 熔岩奔逃")
     data, nxt = record_clear(data, "2-5", 6000)
-    check(nxt is None, "2-5 是当前最后一关，后面没有下一关")
+    check(nxt == "2-6", "打完 2-5 解锁 2-6 断电工坊")
 
     g11 = Game(load_level("2-5"))
     g11.player.x = float(g11.level.flag[0]) + 2.0
     g11.step(set())
-    check(g11.cleared and "全部关卡通关" in g11.message, "打完 2-5 提示全部关卡通关")
+    check(g11.cleared and "已解锁 2-6" in g11.message, "打完 2-5 的提示里出现 2-6")
 
     g12 = Game(load_level("1-1"))
     g12.save = {"version": 1, "best": 0, "unlocked": "2-5", "clears": 14, "coins": 0}
