@@ -38,6 +38,20 @@ class GameLoop:
                             e.alive = False
                             o.alive = False
                         continue
+                    if o.kind == "ball":
+                        # 火球对撞炮弹：两边一起炸，炮弹算 50 分
+                        if overlapping(e, o):
+                            e.alive = False
+                            o.alive = False
+                            self.score += BALL_SCORE
+                        continue
+                    if o.kind == "cannon":
+                        # 火球端掉炮台：整座炮口炸掉，200 分
+                        if overlapping(e, o):
+                            e.alive = False
+                            o.alive = False
+                            self.score += CANNON_SCORE
+                        continue
                     if o.kind == "piranha" and not o.out:
                         continue     # 还缩在管子里，火球打不着
                     if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
@@ -80,12 +94,26 @@ class GameLoop:
                     e.alive = False
                     self.hurt()
                 continue
+            elif e.kind == "cannon":
+                shot = e.update_cannon(self.level, dt, p)
+                if shot is not None:
+                    self.entities.append(Ball(shot[0], shot[1], shot[2]))
+            elif e.kind == "ball":
+                e.update(self.level, dt)
+                if e.alive and overlapping(p, e):
+                    e.alive = False
+                    if p.star_t > 0.0:
+                        # 无敌星状态下炮弹也撞不动人，炸掉的反而是炮弹
+                        self.score += BALL_SCORE
+                    else:
+                        self.hurt()
+                continue
             else:
                 e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
                     if o is e or not o.alive or o.kind not in ("goomba", "spiky", "hopper",
-                                                              "piranha"):
+                                                              "piranha", "cannon"):
                         continue
                     if o.kind == "piranha" and not o.out:
                         continue
@@ -114,7 +142,7 @@ class GameLoop:
                 self.message = "吃到时钟，时间 +50 秒"
                 continue
             if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
-                                            "piranha"):
+                                            "piranha", "cannon"):
                 # 无敌星还没过：不管从哪边撞上，倒下的都是对方
                 e.alive = False
                 self.score += STAR_KILL
@@ -126,6 +154,15 @@ class GameLoop:
                     p.vy = -11.0
                     if kill:
                         self.message = "库巴被打倒了！"
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "cannon":
+                # 炮台是铁疙瘩：踩头能端掉（+200 分），从侧面撞上就是自己受伤
+                if stomp:
+                    e.alive = False
+                    self.score += CANNON_SCORE
+                    p.vy = -9.0
                 else:
                     self.hurt()
                 continue
@@ -220,6 +257,8 @@ class GameLoop:
         self.handle_entities(dt)
         self.foot_crumbles()
         self.handle_crumbles(dt)
+        if hasattr(self, "power_tick"):
+            self.power_tick(dt)
         self.pickup_coins()
         self.time_left = max(0.0, self.time_left - dt)
         if self.time_left <= 0.0:
@@ -257,6 +296,7 @@ class GameLoop:
     def visible(self):
         gx = int(self.cam)
         grid = []
+        power = bool(getattr(self.level, "power_on", False))
         for r in range(H):
             row = []
             for c in range(W):
@@ -265,6 +305,9 @@ class GameLoop:
                     ch = PIPE
                 elif ch == HIDDEN:
                     ch = EMPTY
+                elif ch == GATE and power:
+                    # 通电的虚线砖画成亮白实心块，一眼能看出「现在踩得住」
+                    ch = GATE_ON
                 row.append(ch)
             grid.append(row)
 
@@ -330,6 +373,10 @@ class GameLoop:
                 # 库巴两格高：上下各画一格，横向占两列
                 paint(e.x, e.y, BOSS, True)
                 paint(e.x, e.y + 1, BOSS, True)
+            elif e.kind == "cannon":
+                paint(e.x, e.y, CANNON, False)
+            elif e.kind == "ball":
+                paint(e.x, e.y, BALL, False)
         p = self.player
         rows = list(p._rows())
         for r in rows:
@@ -361,6 +408,9 @@ class GameLoop:
             line += "   卷轴 {:.1f} 格/秒".format(self.scroll_speed)
             if p.x - self.cam < 8.0:
                 line += " 逼近!"
+        if getattr(self, "power_t", 0.0) > 0.0:
+            # 闸门通电中：倒计时写在 HUD 上，跑桥的时候知道还剩几秒
+            line += "   闸门通 {:0.1f}s".format(self.power_t)
         return line
 
     def colored_lines(self):
