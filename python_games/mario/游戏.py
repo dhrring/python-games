@@ -5,7 +5,8 @@
 两者由 马里奥.py 组合成 Game；v0.9.0 叠了一层存档：通关即记下最高分与下一关；
 v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不算数）；
 v0.11.0 加了一组「会碎的砖」——踩上去裂、过会儿塌、再自己长回来；
-v0.14.0 又加了强制卷轴（整关往右推屏、被追到左边缘掉命）与岩浆（碰一下当场掉命）。
+v0.14.0 又加了强制卷轴（整关往右推屏、被追到左边缘掉命）与岩浆（碰一下当场掉命）；
+v0.15.0 再加电源闸门：顶开关块给全场虚线砖通电，倒计时到点自动断电。
 """
 
 import math
@@ -53,6 +54,8 @@ class GameBase:
         self.crumbles = [Crumble(c, r) for (c, r) in lvl.crumble_specs]
         self.scroll_speed = lvl.scroll_speed   # 换关之后卷轴也换成新关那一档（旧关卡是 0）
         self.scroll_x = 0.0
+        self.power_t = 0.0                     # 换关之后闸门重新断电，虚线砖都是虚的
+        lvl.power_on = False
         self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
         self.cleared = False
 
@@ -96,6 +99,9 @@ class GameBase:
         # 强制卷轴：每局（含掉命重开）都从左边界重新推，不会把人一开局就挤出去
         self.scroll_speed = self.level.scroll_speed
         self.scroll_x = 0.0
+        # 闸门：掉命重开也重新断电，虚线砖回到默认的「空」状态
+        self.power_t = 0.0
+        self.level.power_on = False
 
     def lava_touch(self):
         """玩家身上有没有哪一格踩进了岩浆：岩浆不实心，碰一下就是掉命。"""
@@ -152,6 +158,21 @@ class GameBase:
             if self.player and self.player.big:
                 self.level.put(col, row, EMPTY)
                 self.score += 50
+        elif ch == SWITCH_BLOCK:
+            # 开关块：顶一下全场虚线砖通电 POWER_TIME 秒，顶完之后块还在，可以再顶一次续上
+            self.power_t = POWER_TIME
+            self.level.power_on = True
+            self.score += 50
+            self.message = "闸门通电 {} 秒！".format(int(POWER_TIME))
+
+    def power_tick(self, dt):
+        """闸门倒计时：通电时间一到就断电，虚线砖重新变虚、站上去的人往下掉。"""
+        if getattr(self, "power_t", 0.0) <= 0.0:
+            return
+        self.power_t = max(0.0, self.power_t - dt)
+        if self.power_t <= 0.0:
+            self.level.power_on = False
+            self.message = "断电了，虚线砖又变虚了"
 
     def pickup_coins(self):
         p = self.player
