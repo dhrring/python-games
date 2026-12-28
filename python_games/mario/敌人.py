@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、食人花、库巴。
+"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、食人花、库巴、炮台。
 
 常量与碰撞工具在 核心.py，玩家在 玩家.py；本模块只负责敌人自己的轨迹与状态。
 """
@@ -68,6 +68,12 @@ class Entity:
             self.hop_cd = HOP_CD
             # 每只的起跳相位错开一点，免得一排跳跳板栗仔像在跳团体操
             self.hop_t = HOP_CD * (0.2 + 0.8 * ((float(x) * 0.11) % 1.0))
+        elif kind == "cannon":
+            # 炮台：钉在原地不动的炮口，隔一会儿朝玩家方向打一发炮弹；相位错开
+            self.w = 1.0
+            self.h = 1.0
+            self.vx = 0.0
+            self.fire_t = CANNON_CD * (0.2 + 0.8 * ((float(x) * 0.13) % 1.0))
         elif kind == "piranha":
             # 食人花：写在水管顶上那一格，平时整棵缩在管子里，隔一会儿探头喘口气
             self.w = 0.8
@@ -202,6 +208,22 @@ class Entity:
             self.hop_t = self.hop_cd
             self.on_ground = False
         self.move(level, dt)
+
+    def update_cannon(self, level, dt, player=None):
+        """炮台：原地不动，只推开火倒计时。该开火了就返回炮弹的出生参数。
+
+        返回 (x, y, 方向) 让主循环去造一颗 Ball；不该开火时返回 None。
+        玩家离得比 CANNON_RANGE 还远就不打，免得整关一进门就满屏炮弹。
+        """
+        self.fire_t -= dt
+        if self.fire_t > 0.0:
+            return None
+        self.fire_t = CANNON_CD
+        if player is None or abs(player.x - self.x) > CANNON_RANGE:
+            return None
+        toward = 1 if player.x >= self.x else -1
+        bx = self.x + (self.w - 0.5) if toward > 0 else self.x - 0.1
+        return (bx, self.y + 0.28, toward)
 
     def far_from(self, player):
         """玩家是不是离这根管子足够远（近了食人花就不冒头，免得贴脸偷袭）。"""
