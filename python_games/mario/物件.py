@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""玩家与库巴的火球、无敌星、会碎的砖、升降台与横移台这些「物件」。
+"""玩家与库巴的火球、炮弹、无敌星、会碎的砖、升降台与横移台这些「物件」。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -119,6 +119,50 @@ class BossFire:
             self.alive = False
             return
         if self.y > H + 1:
+            self.alive = False
+
+
+class Ball:
+    """炮台的炮弹（0）：从炮口朝玩家方向水平直飞，不吃重力、不弹跳。
+
+    - 撞到实心方块（含通电的虚线砖、水管、砖头）当场炸掉，不会穿墙；
+    - 飞出关卡两头、或者飞满 BALL_LIFE 秒就自己消失，不会在关底越积越多；
+    - 碰到玩家就是一次受伤（无敌星状态下炸掉的是炮弹自己）；
+    - 玩家的火球也能把它打掉（+50 分）。
+    """
+
+    kind = "ball"
+
+    def __init__(self, x, y, direction):
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.5
+        self.h = 0.5
+        self.vx = BALL_SPEED if direction >= 0 else -BALL_SPEED
+        self.vy = 0.0
+        self.alive = True
+        self.life = BALL_LIFE
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        if self.x + self.w < -2.0 or self.x > level.width + 2.0:
+            self.alive = False
+            return
+        rows = self._rows()
+        col = int(math.floor(self.x + self.w - 1e-6)) if self.vx > 0 else int(math.floor(self.x))
+        if any(level.solid(col, r) for r in rows):
             self.alive = False
 
 
