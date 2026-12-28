@@ -94,6 +94,19 @@ PIRANHA_SCORE = 100  # 火球打掉一朵食人花的分
 LAVA = "L"           # 岩浆：不实心也踩不住，碰一下就当场掉命，比深坑还狠
 SCROLL_DEFAULT = 0.0 # 关卡默认不卷轴；写了 `scroll 3.4` 才会自己往右推屏
 
+GATE = "D"           # 虚线砖：默认是空的，只有通电那几秒才变成实心（能站、也能挡炮弹）
+GATE_ON = "H"        # 通电时虚线砖画成的样子（亮白实心块）
+SWITCH_BLOCK = "Q"   # 开关块：从下面顶一下，全场虚线砖通电一段时间，顶完还能再顶
+POWER_TIME = 8.0     # 一次顶开关能通电多久（秒），过了就自动断电、虚线砖重新变虚
+CANNON = "t"         # 炮台：钉在原地的炮口，隔一会儿朝玩家方向上膛打一发炮弹
+CANNON_CD = 2.4      # 两发炮弹之间的间隔（秒），每座炮台相位错开
+CANNON_RANGE = 16.0  # 玩家在这个距离（格）以外时炮台不开火，免得满屏乱飞
+CANNON_SCORE = 200   # 端掉一座炮台的分
+BALL = "0"           # 炮弹（实体，不是地形）：水平直飞、不吃重力，撞墙就炸
+BALL_SPEED = 3.2     # 炮弹水平速度（格/秒），比板栗仔快、比奔跑慢
+BALL_LIFE = 5.0      # 一颗炮弹最多在场上飞多久（秒）
+BALL_SCORE = 50      # 拿火球打掉一颗炮弹的分
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -132,7 +145,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE, SPRING, ICE])
+             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK])
 
 COLORS = {
     "#": "94",
@@ -172,6 +185,11 @@ COLORS = {
     "I": "159",
     "p": "35",
     "L": "202",
+    "D": "240",
+    "H": "231",
+    "Q": "201",
+    "t": "245",
+    "0": "203",
 }
 
 
@@ -192,6 +210,8 @@ class Level:
         self.mover_specs = list(movers or [])
         # 强制卷轴：大于 0 时画面自己按这个速度（格/秒）往右推，被挤出左边缘就掉命
         self.scroll_speed = max(0.0, float(scroll or 0.0))
+        # 虚线砖通电状态：False 是空心（默认），True 才是实心；由 GameBase 按倒计时改
+        self.power_on = False
         self.rows = rows
         self.width = max(len(r) for r in rows) if rows else 0
         for r in self.rows:
@@ -232,6 +252,10 @@ class Level:
                     # 食人花写在水管顶上那一格：它是从管口里冒出来的，不占这块地形
                     self.ent_specs.append(("piranha", float(c), float(r)))
                     row[c] = EMPTY
+                elif ch == CANNON:
+                    # 炮台钉在原地的炮口：写成实体，不占地形格子（底下一般垫着砖或地面）
+                    self.ent_specs.append(("cannon", float(c), float(r)))
+                    row[c] = EMPTY
                 elif ch == BOSS:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
                     self.ent_specs.append(("boss", float(c), float(r) + 1 - BOSS_H))
@@ -265,7 +289,11 @@ class Level:
     def solid(self, col, row):
         if col < 0:
             return True
-        return self.at(col, row) in SOLID
+        ch = self.at(col, row)
+        if ch == GATE:
+            # 虚线砖的实心与否看这一关通没通电（开关一顶、倒计时一过就变回去）
+            return bool(getattr(self, "power_on", False))
+        return ch in SOLID
 
 
 def _span(tok):
