@@ -7,6 +7,7 @@ v0.10.0 又给玩家加了无敌星状态（星没吃完之前 hurt() 一律不�
 v0.11.0 加了一组「会碎的砖」——踩上去裂、过会儿塌、再自己长回来；
 v0.14.0 又加了强制卷轴（整关往右推屏、被追到左边缘掉命）与岩浆（碰一下当场掉命）；
 v0.15.0 再加电源闸门：顶开关块给全场虚线砖通电，倒计时到点自动断电。
+v0.16.0 又加了一套「钥匙 + 锁门」：钥匙走上去就捡，贴近锁门时消耗一把把整扇门打开。
 """
 
 import math
@@ -56,6 +57,7 @@ class GameBase:
         self.scroll_x = 0.0
         self.power_t = 0.0                     # 换关之后闸门重新断电，虚线砖都是虚的
         lvl.power_on = False
+        self.keys = 0                          # 钥匙按关算：换关之后手里一把都没有
         self.cam = clamp(p.x - W * 0.4, 0.0, max(0.0, lvl.width - W))
         self.cleared = False
 
@@ -102,6 +104,12 @@ class GameBase:
         # 闸门：掉命重开也重新断电，虚线砖回到默认的「空」状态
         self.power_t = 0.0
         self.level.power_on = False
+        # 钥匙与锁门：捡过的钥匙、开过的门全部退回原样，重来一遍自己再去捡
+        for (c, r) in getattr(self.level, "door_specs", []):
+            self.level.put(c, r, LOCK)
+        for (c, r) in getattr(self.level, "key_specs", []):
+            self.level.put(c, r, KEY)
+        self.keys = 0
 
     def lava_touch(self):
         """玩家身上有没有哪一格踩进了岩浆：岩浆不实心，碰一下就是掉命。"""
@@ -173,6 +181,50 @@ class GameBase:
         if self.power_t <= 0.0:
             self.level.power_on = False
             self.message = "断电了，虚线砖又变虚了"
+
+    def pickup_keys(self):
+        """捡钥匙：身体碰到的格子是钥匙就收进兜里，一件 200 分。"""
+        p = self.player
+        got = 0
+        for r in p._rows():
+            for c in p._cols():
+                if self.level.at(c, r) == KEY:
+                    self.level.put(c, r, EMPTY)
+                    got += 1
+        if got:
+            self.keys += got
+            self.score += KEY_SCORE * got
+            self.message = "捡到钥匙 x{}（手里 {} 把）".format(got, self.keys)
+
+    def try_doors(self):
+        """贴着一扇锁门、身上还有钥匙：消耗一把，把这一整列门打开。
+
+        锁门都是一列宽的竖门，所以按「列」开：同一列上所有 N 一起变成开着的门，
+        人下一帧就走得过去。没有钥匙就只是被门挡住，不会白扣分。
+        """
+        p = self.player
+        if p is None or self.keys <= 0:
+            return False
+        rows = p._rows()
+        front = int(math.floor(p.x + p.w + 0.05))
+        back = int(math.floor(p.x - 0.05))
+        cols = []
+        for r in rows:
+            for c in (front, back):
+                if self.level.at(c, r) == LOCK and c not in cols:
+                    cols.append(c)
+        if not cols:
+            return False
+        col = cols[0]
+        opened = 0
+        for r in range(H):
+            if self.level.at(col, r) == LOCK:
+                self.level.put(col, r, LOCK_OPEN)
+                opened += 1
+        self.keys -= 1
+        self.score += DOOR_SCORE
+        self.message = "用一把钥匙开了锁门（还剩 {} 把）".format(self.keys)
+        return opened > 0
 
     def pickup_coins(self):
         p = self.player
