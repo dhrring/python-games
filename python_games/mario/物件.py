@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""玩家与库巴的火球、炮弹、无敌星、会碎的砖、升降台与横移台这些「物件」。
+"""玩家与库巴的火球、炮弹、飞锤、无敌星、会碎的砖、升降台与横移台这些「物件」。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -78,7 +78,7 @@ class Fireball:
 
 
 class BossFire:
-    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就熄掉。"""
+    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就燿掉。"""
 
     kind = "bossfire"
 
@@ -163,6 +163,63 @@ class Ball:
         rows = self._rows()
         col = int(math.floor(self.x + self.w - 1e-6)) if self.vx > 0 else int(math.floor(self.x))
         if any(level.solid(col, r) for r in rows):
+            self.alive = False
+
+
+class Hammer:
+    """锤子兄弟甩出来的飞锤（y）：先往上抛、再落下来，抛物线砸向玩家。
+
+    - 撞到实心方块、落到地上、或者飞满 HAMMER_LIFE 秒就碎掉，不会在地上弹；
+    - 碰到玩家就是一次受伤（无敌星状态下碎掉的是锤子自己，+50 分）；
+    - 玩家的火球也能把它打掉（+50 分）。
+    """
+
+    kind = "hammerproj"
+
+    def __init__(self, x, y, direction):
+        self.x = float(x)
+        self.y = float(y)
+        self.w = 0.5
+        self.h = 0.5
+        self.vx = HAMMER_VX if direction >= 0 else -HAMMER_VX
+        self.vy = HAMMER_VY
+        self.alive = True
+        self.life = HAMMER_LIFE
+
+    def _rows(self):
+        return range(int(math.floor(self.y + 1e-6)),
+                     int(math.floor(self.y + self.h - 1e-6)) + 1)
+
+    def _cols(self):
+        return range(int(math.floor(self.x + 1e-6)),
+                     int(math.floor(self.x + self.w - 1e-6)) + 1)
+
+    def update(self, level, dt):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        rows = self._rows()
+        col = int(math.floor(self.x + self.w - 1e-6)) if self.vx > 0 else int(math.floor(self.x))
+        if any(level.solid(col, r) for r in rows):
+            self.alive = False
+            return
+        self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
+        self.y += self.vy * dt
+        cols = self._cols()
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                # 砸到地面 / 砖头：飞锤就地碎掉，不会弹起来
+                self.y = row - self.h - 1e-6
+                self.alive = False
+        elif self.vy < 0:
+            row = int(math.floor(self.y + 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.y = row + 1 + 1e-6
+                self.vy = 1.0
+        if self.y > H + 1:
             self.alive = False
 
 
@@ -344,7 +401,7 @@ class Crumble:
         return (not self.broken) and self.timer is not None
 
     def touch(self):
-        """玩家踩上来：开始倒计时。已经在倒计时或者已经塌了就不再重置。"""
+        """玩家踩上来：开始倒计时。已经在倒计时或已经塌了就不再重置。"""
         if self.broken or self.timer is not None:
             return False
         self.timer = CRUMBLE_TIME
