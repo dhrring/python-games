@@ -52,6 +52,20 @@ class GameLoop:
                             o.alive = False
                             self.score += CANNON_SCORE
                         continue
+                    if o.kind == "hammerproj":
+                        # 火球打掉飞锤：两边一起碎，飞锤算 50 分
+                        if overlapping(e, o):
+                            e.alive = False
+                            o.alive = False
+                            self.score += HAMMER_HIT_SCORE
+                        continue
+                    if o.kind == "hammer":
+                        # 火球打中锤子兄弟：整只端掉，200 分
+                        if overlapping(e, o):
+                            e.alive = False
+                            o.alive = False
+                            self.score += HAMMER_SCORE
+                        continue
                     if o.kind == "piranha" and not o.out:
                         continue     # 还缩在管子里，火球打不着
                     if o.kind not in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
@@ -98,6 +112,20 @@ class GameLoop:
                 shot = e.update_cannon(self.level, dt, p)
                 if shot is not None:
                     self.entities.append(Ball(shot[0], shot[1], shot[2]))
+            elif e.kind == "hammer":
+                shot = e.update_hammer_bro(self.level, dt, p)
+                if shot is not None:
+                    self.entities.append(Hammer(shot[0], shot[1], shot[2]))
+            elif e.kind == "hammerproj":
+                e.update(self.level, dt)
+                if e.alive and overlapping(p, e):
+                    e.alive = False
+                    if p.star_t > 0.0:
+                        # 无敌星状态下飞锤砸不动人，碎掉的是锤子
+                        self.score += HAMMER_HIT_SCORE
+                    else:
+                        self.hurt()
+                continue
             elif e.kind == "ball":
                 e.update(self.level, dt)
                 if e.alive and overlapping(p, e):
@@ -113,7 +141,7 @@ class GameLoop:
             if e.kind == "koopa" and e.state == "slide":
                 for o in self.entities:
                     if o is e or not o.alive or o.kind not in ("goomba", "spiky", "hopper",
-                                                              "piranha", "cannon"):
+                                                              "piranha", "cannon", "hammer"):
                         continue
                     if o.kind == "piranha" and not o.out:
                         continue
@@ -142,7 +170,7 @@ class GameLoop:
                 self.message = "吃到时钟，时间 +50 秒"
                 continue
             if p.star_t > 0.0 and e.kind in ("goomba", "koopa", "cheep", "para", "spiky", "hopper",
-                                            "piranha", "cannon"):
+                                            "piranha", "cannon", "hammer"):
                 # 无敌星还没过：不管从哪边撞上，倒下的都是对方
                 e.alive = False
                 self.score += STAR_KILL
@@ -162,6 +190,15 @@ class GameLoop:
                 if stomp:
                     e.alive = False
                     self.score += CANNON_SCORE
+                    p.vy = -9.0
+                else:
+                    self.hurt()
+                continue
+            if e.kind == "hammer":
+                # 锤子兄弟跟普通小怪一样：踩头端掉（+200 分），侧面撞上就是自己受伤
+                if stomp:
+                    e.alive = False
+                    self.score += HAMMER_SCORE
                     p.vy = -9.0
                 else:
                     self.hurt()
@@ -254,6 +291,8 @@ class GameLoop:
                 self.try_warp()
         if "f" in keys or "F" in keys:
             self.throw_fireball()
+        self.pickup_keys()
+        self.try_doors()
         self.handle_entities(dt)
         self.foot_crumbles()
         self.handle_crumbles(dt)
@@ -377,6 +416,10 @@ class GameLoop:
                 paint(e.x, e.y, CANNON, False)
             elif e.kind == "ball":
                 paint(e.x, e.y, BALL, False)
+            elif e.kind == "hammer":
+                paint(e.x, e.y, HAMMER_BRO, True)
+            elif e.kind == "hammerproj":
+                paint(e.x, e.y, HAMMER, False)
         p = self.player
         rows = list(p._rows())
         for r in rows:
@@ -411,6 +454,9 @@ class GameLoop:
         if getattr(self, "power_t", 0.0) > 0.0:
             # 闸门通电中：倒计时写在 HUD 上，跑桥的时候知道还剩几秒
             line += "   闸门通 {:0.1f}s".format(self.power_t)
+        if getattr(self.level, "key_total", 0) > 0:
+            # 有钥匙的关卡：把「手里几把」写在 HUD 上，开门前先看清楚
+            line += "   钥匙 x{}".format(int(getattr(self, "keys", 0)))
         return line
 
     def colored_lines(self):
