@@ -107,6 +107,24 @@ BALL_SPEED = 3.2     # 炮弹水平速度（格/秒），比板栗仔快、比�
 BALL_LIFE = 5.0      # 一颗炮弹最多在场上飞多久（秒）
 BALL_SCORE = 50      # 拿火球打掉一颗炮弹的分
 
+LOCK = "N"           # 锁门：一列铁栅，实心挡住去路，身上有钥匙才能打开
+LOCK_OPEN = "n"      # 打开后的门：画成一扇半开的门，不再实心，谁都能过
+KEY = "k"            # 钥匙：走上去就捡起来，开一道锁门要消耗一把
+KEY_SCORE = 200      # 捡到一把钥匙的分
+DOOR_SCORE = 100     # 用钥匙开一道门的分
+
+HAMMER_BRO = "A"     # 锤子兄弟：在地上来回走，隔一会儿朝玩家甩一把抛物线飞锤
+HAMMER_SPEED = 1.0   # 锤子兄弟的走速（格/秒），比板栗仔慢
+HAMMER_PATROL = 2.5  # 它在出生点左右各走这么远就掉头
+HAMMER_CD = 2.4      # 两把飞锤之间的间隔（秒），每只相位错开
+HAMMER_RANGE = 11.0  # 玩家超出这个距离就不甩锤，免得一进关就被隔空砸
+HAMMER_SCORE = 200   # 干掉一只锤子兄弟的分
+HAMMER = "y"         # 飞锤（实体，不是地形）：先往上抛再落下来，碰地就碎
+HAMMER_VX = 2.6      # 飞锤的水平初速（格/秒）
+HAMMER_VY = -7.6     # 飞锤的向上初速，约 0.9 格高，然后砸下来
+HAMMER_LIFE = 3.0    # 一把飞锤最多在场上飞多久（秒）
+HAMMER_HIT_SCORE = 50  # 打掉一把飞锤的分
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -145,7 +163,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK])
+             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK, LOCK])
 
 COLORS = {
     "#": "94",
@@ -190,6 +208,11 @@ COLORS = {
     "Q": "201",
     "t": "245",
     "0": "203",
+    "N": "250",
+    "n": "238",
+    "k": "222",
+    "A": "166",
+    "y": "173",
 }
 
 
@@ -219,6 +242,8 @@ class Level:
                 r.append(EMPTY)
         self.ent_specs = []
         self.crumble_specs = []
+        self.key_specs = []      # 钥匙的位置：掉命重开时要原样摆回去
+        self.door_specs = []     # 锁门的位置：掉命重开时要重新锁上
         self.spawn = (2.0, 1.0)
         self.flag = None
         self.coins_total = 0
@@ -260,6 +285,16 @@ class Level:
                     # 库巴有两格高：出生格是它脚下那一格，往上抬一格半才对得齐地面
                     self.ent_specs.append(("boss", float(c), float(r) + 1 - BOSS_H))
                     row[c] = EMPTY
+                elif ch == HAMMER_BRO:
+                    # 锤子兄弟：站在地上的实体，不占地形
+                    self.ent_specs.append(("hammer", float(c), float(r)))
+                    row[c] = EMPTY
+                elif ch == KEY:
+                    # 钥匙不是地形，只是一件摆在那里的收集物：记一份位置，格子留给玩家走
+                    self.key_specs.append((c, r))
+                elif ch == LOCK:
+                    # 锁门是地形（实心），另外记一份位置，掉命重开时要把它重新锁上
+                    self.door_specs.append((c, r))
                 elif ch == FLAG:
                     self.flag = (c, r)
                 elif ch == CRUMBLE:
@@ -267,6 +302,7 @@ class Level:
                     self.crumble_specs.append((c, r))
                 elif ch == COIN:
                     self.coins_total += 1
+        self.key_total = len(self.key_specs)   # 本关一共摆了几把钥匙（HUD 与进度判断用）
 
     def at(self, col, row):
         if row < 0:
