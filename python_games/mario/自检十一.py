@@ -355,12 +355,12 @@ def run(check):
     data, nxt = record_clear(data, "2-5", 6000)
     check(nxt == "2-6", "打完 2-5 解锁 2-6 断电工坊")
     data, nxt = record_clear(data, "2-6", 7000)
-    check(nxt is None, "2-6 是当前最后一关，后面没有下一关")
+    check(nxt == "2-7", "打完 2-6 解锁 2-7 锁厅回廊（v0.16.0 接上的一关）")
 
     g19 = Game(load_level("2-6"))
     g19.player.x = float(g19.level.flag[0]) + 2.0
     g19.step(set())
-    check(g19.cleared and "全部关卡通关" in g19.message, "打完 2-6 提示全部关卡通关")
+    check(g19.cleared and "已解锁 2-7" in g19.message, "打完 2-6 的提示里出现 2-7")
 
     g20 = Game(load_level("1-1"))
     g20.save = {"version": 1, "best": 0, "unlocked": "2-6", "clears": 15, "coins": 0}
