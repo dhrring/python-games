@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、食人花、库巴、炮台、锤子兄弟。
+"""各类敌人的行为：板栗仔、乌龟与龟壳、鱼、飞行龟、跳跳板栗仔、食人花、库巴、炮台、锤子兄弟、
+岩浆喷口。
 
 常量与碰撞工具在 核心.py，玩家在 玩家.py；本模块只负责敌人自己的轨迹与状态。
 """
@@ -82,6 +83,12 @@ class Entity:
             self.left_limit = float(x) - HAMMER_PATROL
             self.right_limit = float(x) + HAMMER_PATROL
             self.fire_t = HAMMER_CD * (0.3 + 0.7 * ((float(x) * 0.17) % 1.0))
+        elif kind == "jet":
+            # 岩浆喷口：钉在地上不动，每隔几秒把一柱岩浆顶到天上再收回去；每口相位错开
+            self.w = 1.0
+            self.h = 1.0
+            self.vx = 0.0
+            self.t = JET_CYCLE * ((float(x) * 0.37) % 1.0)
         elif kind == "piranha":
             # 食人花：写在水管顶上那一格，平时整棵缩在管子里，隔一会儿探头喘口气
             self.w = 0.8
@@ -257,6 +264,37 @@ class Entity:
         hy = self.y + 0.05
         return (hx, hy, toward)
 
+    def update_jet(self, level, dt):
+        """岩浆喷口：只把周期往前推，喷口本身不动、也不吃重力。"""
+        self.t += dt
+        self.on_ground = False
+
+    def jet_height(self):
+        """当前火柱有多高（格）：0 是缩在喷口里，JET_H 是冲到顶。"""
+        t = self.t % JET_CYCLE
+        if t < JET_IDLE:
+            return 0.0
+        t -= JET_IDLE
+        if t < JET_RISE:
+            return JET_H * (t / JET_RISE)
+        t -= JET_RISE
+        if t < JET_HOLD:
+            return JET_H
+        t -= JET_HOLD
+        return JET_H * max(0.0, 1.0 - t / JET_FALL)
+
+    def jet_top(self):
+        """火柱顶端所在的行（浮点）：喷口那一格往上量当前高度。"""
+        return self.y + 1.0 - self.jet_height()
+
+    def hits_player(self, p):
+        """火柱这一列上碰到玩家：碰到就是一次受伤（缩回去时这一列是空的）。"""
+        if self.jet_height() <= 0.05:
+            return False
+        top = self.jet_top()
+        return (p.x < self.x + 1.0 and self.x < p.x + p.w and
+                p.y < self.y + 1.0 and top < p.y + p.h)
+
     def far_from(self, player):
         """玩家是不是离这根管子足够远（近了食人花就不冒头，免得贴脸偷袭）。"""
         if player is None:
@@ -314,7 +352,7 @@ class Entity:
         self.on_ground = False
 
     def update_boss(self, level, dt):
-        """库巴：在自己场地里来回走动（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
+        """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
         self.hit_cd = max(0.0, self.hit_cd - dt)
         self.fire_t -= dt
         if self.vx < 0 and self.x <= self.left_limit:
