@@ -136,6 +136,12 @@ class GameLoop:
                     else:
                         self.hurt()
                 continue
+            elif e.kind == "jet":
+                # 岩浆喷口：喷起来的这一柱是死区，碰到就受伤；它自己不会被火球打掉
+                e.update_jet(self.level, dt)
+                if e.hits_player(p):
+                    self.hurt()
+                continue
             else:
                 e.move(self.level, dt)
             if e.kind == "koopa" and e.state == "slide":
@@ -286,6 +292,9 @@ class GameLoop:
         for mv in self.movers:
             mv.tick(dt)
         p.update(self, keys, dt)
+        self.push_cd = max(0.0, getattr(self, "push_cd", 0.0) - dt)
+        self.push_stones(keys)
+        self.stone_gravity()
         if not self.dive_into_water(keys):
             if p.on_ground and ("s" in keys or "S" in keys):
                 self.try_warp()
@@ -420,6 +429,14 @@ class GameLoop:
                 paint(e.x, e.y, HAMMER_BRO, True)
             elif e.kind == "hammerproj":
                 paint(e.x, e.y, HAMMER, False)
+            elif e.kind == "jet":
+                # 喷口一直画在那一格上；火柱按当前高度从喷口往上铺一格一格的岩浆
+                paint(e.x, e.y, JET, False)
+                h = e.jet_height()
+                if h > 0.05:
+                    top = int(math.floor(e.jet_top()))
+                    for r in range(top, int(math.floor(e.y)) + 1):
+                        paint(e.x, float(r), LAVA, False)
         p = self.player
         rows = list(p._rows())
         for r in rows:
