@@ -125,6 +125,17 @@ HAMMER_VY = -7.6     # 飞锤的向上初速，约 0.9 格高，然后砸下来
 HAMMER_LIFE = 3.0    # 一把飞锤最多在场上飞多久（秒）
 HAMMER_HIT_SCORE = 50  # 打掉一把飞锤的分
 
+PUSH = "&"           # 可推石柱：实心，站在地上朝它走就能把它整根推走一格，悬空会往下掉
+PUSH_CD = 0.08       # 两次推动之间的最短间隔（秒），推着走不会一眨眼滑出去好几格
+PUSH_SCORE = 200     # 石柱砸倒 / 推倒一只小怪的分
+JET = "j"            # 岩浆喷口：钉在地上不动的喷口，隔几秒朝天喷一柱岩浆，碰到就受伤
+JET_H = 7            # 火柱最高几格（从喷口往上数）
+JET_IDLE = 2.2       # 两次喷发之间歇多久（秒）
+JET_RISE = 0.5       # 火柱升起来要多久（秒）
+JET_HOLD = 1.1       # 冲到顶之后竖直停多久（秒）
+JET_FALL = 0.5       # 缩回去要多久（秒）
+JET_CYCLE = JET_IDLE + JET_RISE + JET_HOLD + JET_FALL   # 一轮完整周期（秒）
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -141,7 +152,7 @@ SWIM_VY = 8.2        # 一次蹬水获得的向上初速
 SWIM_CD = 0.22       # 两次蹬水的最小间隔（秒），按住空格就能连续上浮
 WATER_DRAG = 0.62    # 水中水平速度上限与加速度的折扣
 FISH_SPEED = 1.7     # 鱼的水平速度（格/秒）
-FISH_RANGE = 3.0     # 鱼的巡逻半径（格），到了就往回游
+FISH_RANGE = 3.0     # 鱼的巡逻半径（格），到�了就往回游
 FISH_AMP = 1.0       # 鱼上下起伏的振幅（格）
 FISH_BOB = 2.2       # 鱼的起伏频率（弧度/秒）
 
@@ -163,7 +174,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK, LOCK])
+             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK, LOCK, PUSH])
 
 COLORS = {
     "#": "94",
@@ -213,6 +224,9 @@ COLORS = {
     "k": "222",
     "A": "166",
     "y": "173",
+    "&": "180",
+    "j": "88",
+    "r": "245",
 }
 
 
@@ -289,6 +303,10 @@ class Level:
                     # 锤子兄弟：站在地上的实体，不占地形
                     self.ent_specs.append(("hammer", float(c), float(r)))
                     row[c] = EMPTY
+                elif ch == JET:
+                    # 岩浆喷口：钉在地上的机关，喷出的火柱不占地形，只是「会咬人的空气」
+                    self.ent_specs.append(("jet", float(c), float(r)))
+                    row[c] = EMPTY
                 elif ch == KEY:
                     # 钥匙不是地形，只是一件摆在那里的收集物：记一份位置，格子留给玩家走
                     self.key_specs.append((c, r))
@@ -303,6 +321,11 @@ class Level:
                 elif ch == COIN:
                     self.coins_total += 1
         self.key_total = len(self.key_specs)   # 本关一共摆了几把钥匙（HUD 与进度判断用）
+        # 这一关有没有可推石柱：没有就整段跳过推石 / 落石逻辑，旧关卡一点开销都不多
+        self.has_push = any(PUSH in row for row in self.rows)
+        # 石柱的原始位置：掉命重开时整根摆回去，免得推丢了的柱子再也不回来
+        self.push_specs = [(c, r) for r in range(len(self.rows)) for c in range(len(self.rows[r]))
+                           if self.rows[r][c] == PUSH]
 
     def at(self, col, row):
         if row < 0:
