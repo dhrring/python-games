@@ -145,7 +145,7 @@ def run(check):
     check(g3.score >= sc3 + KEY_SCORE, "捡一把钥匙给 {} 分".format(KEY_SCORE))
     check("钥匙" in g3.message, "捡到钥匙时有提示")
 
-    # 钥匙在人头顶上方一格：走不过去就捡不到
+    # 钥匙在人头顶上方一格：走过去就捡不到
     kd2 = _door_lv(keypos=(10, 11))
     g4 = Game(kd2)
     g4.entities = []
@@ -424,17 +424,17 @@ def run(check):
     check(g22.frame >= 150 and len(g22.plain_lines()) == H and "2-7" in g22.hud(),
           "2-7 脚本跑了两百帧不崩，画面 15 行与 HUD 都在")
 
-    # ---- v0.16.0：进度链接到 2-7 ----
+    # ---- v0.16.0：进度链接到 2-7（v0.17.0 起已接上 2-8）----
     data = default_save()
     data, nxt = record_clear(data, "2-6", 7000)
     check(nxt == "2-7", "打完 2-6 解锁 2-7 锁厅回廊")
     data, nxt = record_clear(data, "2-7", 8000)
-    check(nxt is None, "2-7 是当前最后一关，后面没有下一关")
+    check(nxt == "2-8", "打完 2-7 解锁 2-8 推石火廊")
 
     g23 = Game(load_level("2-7"))
     g23.player.x = float(g23.level.flag[0]) + 2.0
     g23.step(set())
-    check(g23.cleared and "全部关卡通关" in g23.message, "打完 2-7 提示全部关卡通关")
+    check(g23.cleared and "已解锁 2-8" in g23.message, "打完 2-7 提示里出现 2-8")
 
     g24 = Game(load_level("1-1"))
     g24.save = {"version": 1, "best": 0, "unlocked": "2-7", "clears": 16, "coins": 0}
