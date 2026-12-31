@@ -28,10 +28,7 @@ class GameLoop:
                     if o.kind == "boss":
                         if overlapping(e, o):
                             e.alive = False
-                            kill = o.hit()
-                            self.score += BOSS_SCORE if kill else BOSS_HIT_SCORE
-                            if kill:
-                                self.message = "库巴被打倒了！"
+                            self.boss_hit(o)
                         continue
                     if o.kind == "bossfire":
                         if overlapping(e, o):
@@ -98,10 +95,21 @@ class GameLoop:
             elif e.kind == "boss":
                 e.update_boss(self.level, dt)
                 if e.fire_t <= 0.0:
-                    e.fire_t = BOSS_FIRE_CD
-                    if e.alive and abs(p.x - e.x) < 18.0:
-                        toward = 1 if p.x >= e.x else -1
-                        self.entities.append(BossFire(e.x + (e.w - 0.5) / 2, e.y + e.h * 0.45, toward))
+                    if getattr(e, "phase", 1) == 2:
+                        # 狂暴形态一次吐三颗：上中下一条扇形，跳过去也容易挨着
+                        e.fire_t = BOSS2_FIRE_CD
+                        if e.alive and abs(p.x - e.x) < 18.0:
+                            toward = 1 if p.x >= e.x else -1
+                            bx = e.x + (e.w - 0.5) / 2
+                            by = e.y + e.h * 0.45
+                            for dv in (-4.2, -2.0, 0.6):
+                                self.entities.append(BossFire(bx, by, toward, dv))
+                    else:
+                        e.fire_t = BOSS_FIRE_CD
+                        if e.alive and abs(p.x - e.x) < 18.0:
+                            toward = 1 if p.x >= e.x else -1
+                            self.entities.append(
+                                BossFire(e.x + (e.w - 0.5) / 2, e.y + e.h * 0.45, toward))
             elif e.kind == "bossfire":
                 e.update(self.level, dt)
                 if e.alive and overlapping(p, e):
@@ -183,11 +191,8 @@ class GameLoop:
                 continue
             if e.kind == "boss":
                 if stomp or p.star_t > 0.0:
-                    kill = e.hit()
-                    self.score += BOSS_SCORE if kill else BOSS_HIT_SCORE
+                    self.boss_hit(e)
                     p.vy = -11.0
-                    if kill:
-                        self.message = "库巴被打倒了！"
                 else:
                     self.hurt()
                 continue
@@ -341,6 +346,24 @@ class GameLoop:
     def has_live_boss(self):
         return any(e.kind == "boss" and e.alive for e in self.entities)
 
+    def boss_hit(self, e):
+        """打中库巴一下：扣血 / 变身 / 打倒，分数与提示按当前形态结算。
+
+        第一形态血打空不算打倒，而是当场变成狂暴形态（第二形态）；
+        第二形态血打空才是真的打倒，旗杆这一关才升得起来。
+        """
+        kill = e.hit()
+        if kill:
+            self.score += BOSS2_SCORE if getattr(e, "phase", 1) == 2 else BOSS_SCORE
+            self.message = "库巴被打倒了！"
+        elif getattr(e, "turned", False):
+            e.turned = False
+            self.score += BOSS_HIT_SCORE
+            self.message = "库巴变身为狂暴形态！血条重来一次"
+        else:
+            self.score += BOSS2_HIT_SCORE if getattr(e, "phase", 1) == 2 else BOSS_HIT_SCORE
+        return kill
+
     def visible(self):
         gx = int(self.cam)
         grid = []
@@ -418,9 +441,9 @@ class GameLoop:
             elif e.kind == "clock":
                 paint(e.x, e.y, "c", False)
             elif e.kind == "boss":
-                # 库巴两格高：上下各画一格，横向占两列
-                paint(e.x, e.y, BOSS, True)
-                paint(e.x, e.y + 1, BOSS, True)
+                # 库巴两格高（狂暴形态两格半）：按当前身高逐行画，横向占两列
+                for k in range(max(1, int(round(e.h)))):
+                    paint(e.x, e.y + k, BOSS, True)
             elif e.kind == "cannon":
                 paint(e.x, e.y, CANNON, False)
             elif e.kind == "ball":
@@ -456,7 +479,10 @@ class GameLoop:
             self.score, self.coins, self.level.name, int(self.time_left), self.lives, form)
         for e in self.entities:
             if e.kind == "boss" and e.alive:
-                line += "   库巴 {}/{}".format(e.hp, BOSS_HP)
+                if getattr(e, "phase", 1) == 2:
+                    line += "   库巴·狂暴 {}/{}".format(e.hp, BOSS2_HP)
+                else:
+                    line += "   库巴 {}/{}".format(e.hp, BOSS_HP)
                 break
         best = int(getattr(self, "save", {}).get("best", 0) or 0)
         if best > 0:
