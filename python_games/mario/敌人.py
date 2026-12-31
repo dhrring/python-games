@@ -55,6 +55,9 @@ class Entity:
             self.fire_t = BOSS_FIRE_CD
             self.left_limit = float(x) - BOSS_RANGE
             self.right_limit = float(x) + BOSS_RANGE
+            self.phase = 1          # 1 = 普通库巴，2 = 血打空之后的狂暴形态
+            self.turned = False     # 这一下是不是刚变身（主循环拿它报一句「变身」）
+            self.jump_t = BOSS2_JUMP_CD
         elif kind == "clock":
             self.vx = 1.2
         elif kind == "spiky":
@@ -150,11 +153,6 @@ class Entity:
             if any(level.solid(c, row) for c in cols):
                 self.y = row + 1 + 1e-6
                 self.vy = 0.0
-        self.on_ground = False
-        if self.vy > 0:
-            row = int(math.floor(self.y + self.h - 1e-6))
-            if any(level.solid(c, row) for c in cols):
-                self.on_ground = True
         if self.y > H + 3:
             self.alive = False
 
@@ -352,7 +350,11 @@ class Entity:
         self.on_ground = False
 
     def update_boss(self, level, dt):
-        """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。"""
+        """库巴：在自己场地里来回踱步（到边界掉头、撞墙掉头），吐火球的计时往下走。
+
+        第二形态（phase == 2）走得更快，并且每隔 BOSS2_JUMP_CD 秒原地一蹦；
+        碰上蹦起来的它也算侧撞，所以变身之后别贴太近。
+        """
         self.hit_cd = max(0.0, self.hit_cd - dt)
         self.fire_t -= dt
         if self.vx < 0 and self.x <= self.left_limit:
@@ -361,15 +363,47 @@ class Entity:
         elif self.vx > 0 and self.x + self.w >= self.right_limit + self.w:
             self.x = self.right_limit
             self.vx = -abs(self.vx)
+        if self.phase == 2:
+            self.jump_t -= dt
+            if self.jump_t <= 0.0 and self.on_ground and abs(self.vy) < 0.5:
+                self.vy = -BOSS2_JUMP
+                self.jump_t = BOSS2_JUMP_CD
+                self.on_ground = False
         self.move(level, dt)
 
+    def become_rage(self):
+        """血打空不再倒下，而是长高半格、走得更快、开始跳、一次吐三颗火球的狂暴形态。"""
+        if self.phase == 2:
+            return False
+        self.phase = 2
+        bottom = self.y + self.h
+        self.w = BOSS2_W
+        self.h = BOSS2_H
+        self.y = bottom - self.h          # 脚底下不动，往上长高
+        self.hp = BOSS2_HP
+        self.vx = BOSS2_SPEED if self.vx >= 0 else -BOSS2_SPEED
+        self.left_limit -= 1.0            # 狂暴之后场地也挪宽一点，逼着玩家多躲两下
+        self.right_limit += 1.0
+        self.hit_cd = 1.2                 # 变身那一下给玩家一点喘息，别立刻连扣
+        self.fire_t = BOSS2_FIRE_CD * 0.6
+        self.jump_t = BOSS2_JUMP_CD
+        self.turned = True
+        return True
+
     def hit(self):
-        """挨一下：扣 1 点血、进入短暂无敌；血量清零就倒下。返回是否被打倒。"""
+        """挨一下：扣 1 点血、进入短暂无敌。
+
+        第一形态血打空不算打倒，而是变身成第二形态（返回 False）；
+        第二形态血打空才算真正打倒（返回 True）。
+        """
         if self.hit_cd > 0.0 or not self.alive:
             return False
-        self.hit_cd = BOSS_HIT_CD
+        self.hit_cd = BOSS2_HIT_CD if self.phase == 2 else BOSS_HIT_CD
         self.hp -= 1
-        if self.hp <= 0:
-            self.alive = False
-            return True
-        return False
+        if self.hp > 0:
+            return False
+        if self.phase == 1:
+            self.become_rage()
+            return False
+        self.alive = False
+        return True

@@ -78,17 +78,17 @@ class Fireball:
 
 
 class BossFire:
-    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就燿掉。"""
+    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就焰掉。"""
 
     kind = "bossfire"
 
-    def __init__(self, x, y, direction):
+    def __init__(self, x, y, direction, vy=-2.0):
         self.x = float(x)
         self.y = float(y)
         self.w = 0.5
         self.h = 0.5
         self.vx = BOSS_FIRE_SPEED if direction >= 0 else -BOSS_FIRE_SPEED
-        self.vy = -2.0
+        self.vy = float(vy)
         self.alive = True
         self.life = BOSS_FIRE_LIFE
 
@@ -308,7 +308,7 @@ class Lift:
         self.y = self.pos_at(self.t)
 
     def pos_at(self, t):
-        """三角波：匀速上、匀速下，到两端停不住也不会突然反向。"""
+        """三角波：匀速上、匀速下，到两端也停不住（不会突然反向）。"""
         ph = (t / self.period) % 1.0
         tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
         return self.top + (self.bottom - self.top) * tri
@@ -401,7 +401,7 @@ class Crumble:
         return (not self.broken) and self.timer is not None
 
     def touch(self):
-        """玩家踩上来：开始倒计时。已经在倒计时或已经塌了就不再重置。"""
+        """玩家踩上来：开始倒计时。已经在倒计时或者已经塌了就不再重置。"""
         if self.broken or self.timer is not None:
             return False
         self.timer = CRUMBLE_TIME
