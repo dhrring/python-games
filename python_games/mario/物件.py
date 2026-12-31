@@ -78,7 +78,7 @@ class Fireball:
 
 
 class BossFire:
-    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就焰掉。"""
+    """库巴吐出的火球（b）：抛物线飞过来，碰到玩家受伤，撞到方块就熄掉。"""
 
     kind = "bossfire"
 
@@ -308,7 +308,7 @@ class Lift:
         self.y = self.pos_at(self.t)
 
     def pos_at(self, t):
-        """三角波：匀速上、匀速下，到两端也停不住（不会突然反向）。"""
+        """三角波：匀速上、匀速下，到两端停不住也不会突然反向。"""
         ph = (t / self.period) % 1.0
         tri = 2.0 * ph if ph < 0.5 else 2.0 * (1.0 - ph)
         return self.top + (self.bottom - self.top) * tri
