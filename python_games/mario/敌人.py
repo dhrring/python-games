@@ -153,6 +153,11 @@ class Entity:
             if any(level.solid(c, row) for c in cols):
                 self.y = row + 1 + 1e-6
                 self.vy = 0.0
+        self.on_ground = False
+        if self.vy > 0:
+            row = int(math.floor(self.y + self.h - 1e-6))
+            if any(level.solid(c, row) for c in cols):
+                self.on_ground = True
         if self.y > H + 3:
             self.alive = False
 
