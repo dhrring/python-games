@@ -74,15 +74,16 @@ def run(check):
     g76.player.vy = 6.0
     for _ in range(10):
         g76.step(set())
-    check(boss76.hp == BOSS_HP - 1, "从上方踩库巴扣 1 点血")
+    check(boss76.hp == BOSS_HP - 1, "从上方踩库巴才 1 点血")
     check(g76.lives == 3, "踩库巴不掉命")
 
     boss77 = Entity("boss", 40.0, 11.0)
-    killed77 = False
+    kill77 = False
     for _ in range(BOSS_HP):
         boss77.hit_cd = 0.0
-        killed77 = boss77.hit()
-    check(killed77 and not boss77.alive and boss77.hp <= 0, "打满 5 下库巴倒下")
+        kill77 = boss77.hit()
+    check(not kill77 and boss77.alive and boss77.phase == 2 and boss77.hp == BOSS2_HP,
+          "打满 5 下第一形态库巴变身狂暴形态（血条重来，v0.18.0 起是两段）")
 
     g78 = Game(load_level("1-7"))
     g78.player.x = 76.0
