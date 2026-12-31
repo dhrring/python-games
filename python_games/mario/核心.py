@@ -136,6 +136,20 @@ JET_HOLD = 1.1       # 冲到顶之后竖直停多久（秒）
 JET_FALL = 0.5       # 缩回去要多久（秒）
 JET_CYCLE = JET_IDLE + JET_RISE + JET_HOLD + JET_FALL   # 一轮完整周期（秒）
 
+BELT_L = "["         # 向左的传送带：跟地面一样实心，站上去会被它往左拽
+BELT_R = "]"         # 向右的传送带：站上去会被往右拽，顺着跑更快、逆着跑明显拖沓
+BELT_SPEED = 2.2     # 传送带把人横着拖的速度（格/秒），比走路慢、比站着强
+BOSS2_HP = 3         # 库巴第二形态（狂暴）的血量
+BOSS2_H = 2.6        # 第二形态的高度（两格半高），比第一形态再高一截
+BOSS2_W = 2.4        # 第二形态的宽度
+BOSS2_SPEED = 2.4    # 第二形态的走速，比第一形态快得多
+BOSS2_HIT_CD = 0.35  # 第二形态挨打后的无敌时间更短，一轮能连打好几下
+BOSS2_JUMP = 13.0    # 第二形态每隔一会儿原地一蹦的初速（格/秒）
+BOSS2_JUMP_CD = 2.0  # 第二形态两蹦之间的间隔（秒）
+BOSS2_FIRE_CD = 1.8  # 第二形态吐火球的间隔（秒），比第一形态勤
+BOSS2_HIT_SCORE = 300   # 打中第二形态一下的分
+BOSS2_SCORE = 5000      # 打垮第二形态（整场 Boss 战胜利）的分
+
 STAR_BLOCK = "V"     # 星星块：顶一下弹出一颗无敌星
 STAR_SPEED = 3.0     # 无敌星落地后自己左右弹跳的水平速度（格/秒）
 STAR_BOUNCE = 7.0    # 无敌星落地反弹的向上初速
@@ -152,7 +166,7 @@ SWIM_VY = 8.2        # 一次蹬水获得的向上初速
 SWIM_CD = 0.22       # 两次蹬水的最小间隔（秒），按住空格就能连续上浮
 WATER_DRAG = 0.62    # 水中水平速度上限与加速度的折扣
 FISH_SPEED = 1.7     # 鱼的水平速度（格/秒）
-FISH_RANGE = 3.0     # 鱼的巡逻半径（格），到�了就往回游
+FISH_RANGE = 3.0     # 鱼的巡逻半径（格），到了就往回游
 FISH_AMP = 1.0       # 鱼上下起伏的振幅（格）
 FISH_BOB = 2.2       # 鱼的起伏频率（弧度/秒）
 
@@ -174,7 +188,7 @@ CLOCK_TIME = 50.0    # 时钟加的时间（秒）
 ONEUP_COINS = 100    # 金币满 100 枚换一条命
 
 SOLID = set([GROUND, BRICK, QBLOCK, MUSH_BLOCK, USED, PIPE, PIPE_IN, PLAT, FIRE_BLOCK, CLOCK_BLOCK,
-             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK, LOCK, PUSH])
+             STAR_BLOCK, CRUMBLE, SPRING, ICE, SWITCH_BLOCK, LOCK, PUSH, BELT_L, BELT_R])
 
 COLORS = {
     "#": "94",
@@ -226,6 +240,8 @@ COLORS = {
     "y": "173",
     "&": "180",
     "j": "88",
+    "[": "208",
+    "]": "214",
     "r": "245",
 }
 
@@ -323,6 +339,8 @@ class Level:
         self.key_total = len(self.key_specs)   # 本关一共摆了几把钥匙（HUD 与进度判断用）
         # 这一关有没有可推石柱：没有就整段跳过推石 / 落石逻辑，旧关卡一点开销都不多
         self.has_push = any(PUSH in row for row in self.rows)
+        # 这一关有没有传送带：没有就每帧省掉一次脚下格子查询，旧关卡一点都不多算
+        self.has_belt = any((BELT_L in row) or (BELT_R in row) for row in self.rows)
         # 石柱的原始位置：掉命重开时整根摆回去，免得推丢了的柱子再也不回来
         self.push_specs = [(c, r) for r in range(len(self.rows)) for c in range(len(self.rows[r]))
                            if self.rows[r][c] == PUSH]

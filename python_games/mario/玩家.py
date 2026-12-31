@@ -48,6 +48,19 @@ class Player:
         row = int(math.floor(self.y + self.h + 0.05))
         return any(level.at(c, row) == ICE for c in self._cols())
 
+    def belt_speed(self, level):
+        """脚底下有没有传送带：有就返回它拖人的速度（左负右正），没有返回 0。"""
+        if level is None or not getattr(level, "has_belt", False):
+            return 0.0
+        row = int(math.floor(self.y + self.h + 0.05))
+        for c in self._cols():
+            ch = level.at(c, row)
+            if ch == BELT_R:
+                return BELT_SPEED
+            if ch == BELT_L:
+                return -BELT_SPEED
+        return 0.0
+
     def _rows(self):
         return range(int(math.floor(self.y + 1e-6)),
                      int(math.floor(self.y + self.h - 1e-6)) + 1)
@@ -142,6 +155,12 @@ class Player:
             self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
         self.on_ground = False
         self.move(game.level, game, dt)
+        if self.on_ground:
+            # 站在传送带上：这一帧额外被皮带拖着走一点，顺流更快、逆流明显拖沓；
+            # 被墙挡住时 _move_x 会把人停在墙前，不会挤进方块里
+            belt = self.belt_speed(game.level)
+            if belt:
+                self._move_x(game.level, belt * dt)
         if not self.on_ground:
             self.riding = None
 
