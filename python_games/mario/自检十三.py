@@ -372,14 +372,14 @@ def run(check):
     data, nxt = record_clear(data, "2-7", 8000)
     check(nxt == "2-8", "打完 2-7 解锁 2-8 推石火廊")
     data, nxt = record_clear(data, "2-8", 9000)
-    check(nxt is None, "2-8 是当前最后一关，后面没有下一关")
-    check(next_level("2-7") == "2-8" and next_level("2-8") is None,
-          "2-8 排在 2-7 后面，是第十七关（序号 16）")
+    check(nxt == "2-9", "打完 2-8 解锁 2-9 熔炉终端")
+    check(next_level("2-7") == "2-8" and next_level("2-8") == "2-9",
+          "2-8 排在 2-7 后面，是第十七关（序号 16），后面接 2-9")
 
     g18 = Game(load_level("2-8"))
     g18.player.x = float(g18.level.flag[0]) + 2.0
     g18.step(set())
-    check(g18.cleared and "全部关卡通关" in g18.message, "打完 2-8 提示全部关卡通关")
+    check(g18.cleared and "已解锁 2-9" in g18.message, "打完 2-8 提示已解锁 2-9")
 
     g19 = Game(load_level("1-1"))
     g19.save = {"version": 1, "best": 0, "unlocked": "2-8", "clears": 17, "coins": 0}
