@@ -259,7 +259,7 @@ def run(check):
             e.alive = False
     g16.step(set())
     check(g16.cleared, "库巴倒下之后旗杆才升得起来")
-    check("全部关卡通关" in g16.message, "打完 2-9 提示全部关卡通关")
+    check("已解锁 3-1" in g16.message, "打完 2-9 解锁世界 3 第一关 3-1（v0.19.0 起 2-9 不再是最后一关）")
 
     # 脚本跑两百帧不崩
     g17 = Game(load_level("2-9"))
@@ -276,9 +276,9 @@ def run(check):
     data, nxt = record_clear(data, "2-8", 9000)
     check(nxt == "2-9", "打完 2-8 解锁 2-9 熔炉终端")
     data, nxt = record_clear(data, "2-9", 12000)
-    check(nxt is None, "2-9 是当前最后一关，后面没有下一关")
-    check(next_level("2-8") == "2-9" and next_level("2-9") is None,
-          "2-9 排在 2-8 后面，是第十八关（序号 17）")
+    check(nxt == "3-1", "打完 2-9 解锁 3-1 藤蔓石窟")
+    check(next_level("2-8") == "2-9" and next_level("2-9") == "3-1",
+          "2-9 排在 2-8 后面，是第十八关（序号 17），后面还接 3-1")
 
     g18 = Game(load_level("1-1"))
     g18.save = {"version": 1, "best": 0, "unlocked": "2-9", "clears": 18, "coins": 0}
