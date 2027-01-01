@@ -2,6 +2,7 @@
 """玩家角色：移动、跳跃、游泳、变大与火球形态、无敌状态、碰撞解算。
 
 常量与关卡在 核心.py，平台与实体的接住在 游戏.py。
+藤蔓（v）的抓取与攀爬也在这里：抓着时不吃饭重力，w 上爬、s 下滑、空格蹬出去跳。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -16,6 +17,8 @@ class Player:
         self.vx = 0.0
         self.vy = 0.0
         self.on_ground = False
+        self.on_vine = False    # 手抓着藤蔓：挂在上面不落，按 w / s 上下爬
+        self.vine_cd = 0.0      # 刚蹬离藤蔓的短暂冷却，免得同帧又被抓回去
         self.coyote = 0.0
         self.buffer = 0.0
         self.big = False
@@ -47,6 +50,19 @@ class Player:
             return False
         row = int(math.floor(self.y + self.h + 0.05))
         return any(level.at(c, row) == ICE for c in self._cols())
+
+    def check_vine(self, level):
+        """身上压到藤蔓格就算抓着了：藤条不实心、能穿过去，所以整段判定只看重叠。
+
+        关卡里一格 `v` 都没有（`has_vine` 为假）时直接返回，旧关卡一次多余查询都不做。
+        """
+        if level is None or not getattr(level, "has_vine", False):
+            return False
+        for c in self._cols():
+            for r in self._rows():
+                if level.at(c, r) == CLIMB:
+                    return True
+        return False
 
     def belt_speed(self, level):
         """脚底下有没有传送带：有就返回它拖人的速度（左负右正），没有返回 0。"""
@@ -90,6 +106,7 @@ class Player:
         self.star_t = max(0.0, self.star_t - dt)
         self.fire_cd = max(0.0, self.fire_cd - dt)
         self.swim_cd = max(0.0, self.swim_cd - dt)
+        self.vine_cd = max(0.0, self.vine_cd - dt)
         if self.riding is not None and self.on_ground:
             # 站在平台上：跟着台面一起平移 / 升降，不会被甩下来
             mdx = getattr(self.riding, "dx", 0.0)
@@ -102,6 +119,20 @@ class Player:
         right = ("d" in keys) or ("D" in keys)
         running = ("A" in keys) or ("D" in keys)
         jump = (" " in keys) or ("w" in keys) or ("W" in keys)
+        # 藤蔓：没在水里、刚蹬开的冷却已过，身上又压在藤条格上，才有资格抓
+        # 但不是「擦一下就挂住」——按 w / s、或者正往下掉（vy 明显朝下）才抓；
+        # 平地上横着跑过去碰到藤条只是穿过去，不会莫名其妙把人钉在藤上。
+        touching_vine = (not in_water) and self.vine_cd <= 0.0 and self.check_vine(game.level)
+        if touching_vine:
+            grabbing = (self.on_vine or ("w" in keys) or ("W" in keys)
+                        or ("s" in keys) or self.vy > 1.0)
+        else:
+            grabbing = False
+        on_vine = grabbing
+        self.on_vine = on_vine
+        if on_vine:
+            # 挂在藤上：w / W 往上爬、s 往下缩，松手就停在原处；只有空格是蹬出去跳
+            jump = (" " in keys)
 
         if self.on_ground:
             self.coyote = COYOTE
@@ -121,7 +152,13 @@ class Player:
         # 冰面：脚底下是冰就几乎刹不住车，起步和变向也拖泥带水
         on_ice = self.on_ground and self.check_ice(game.level)
         self.on_ice = on_ice
-        fric = FRICTION * (ICE_FRICTION if on_ice else 1.0)
+        if on_vine:
+            # 挂在藤上横向只剩小碎步：上限收到 CLIMB_SIDE，松手立刻停住（不参与冰面那套）
+            maxv = min(maxv, CLIMB_SIDE)
+            rate = ACCEL * 0.6
+            fric = FRICTION * 2.0
+        else:
+            fric = FRICTION * (ICE_FRICTION if on_ice else 1.0)
         if on_ice:
             rate *= ICE_ACCEL
         if left != right:
@@ -136,12 +173,23 @@ class Player:
         if not running and abs(self.vx) > WALK_MAX:
             self.vx -= math.copysign(min(fric * dt, abs(self.vx) - WALK_MAX), self.vx)
 
+        vine_jump = False
         if in_water:
             # 水里没有“落地”这回事：按一次空格 / w 蹬一次水往上一冲
             if jump and self.swim_cd <= 0.0:
                 self.vy = -SWIM_VY
                 self.swim_cd = SWIM_CD
                 self.riding = None
+        elif on_vine and jump:
+            # 从藤上蹬出去：比地面起跳矮一点，顺手往面朝的方向甩出去，
+            # 蹬开后有一小段冷却，免得同一帧又被藤条抓回来
+            self.vy = -JUMP_BASE * CLIMB_JUMP
+            self.vx = self.facing * CLIMB_SIDE_JUMP
+            self.vine_cd = VINE_CD
+            self.buffer = 0.0
+            self.riding = None
+            self.on_vine = False
+            vine_jump = True
         elif self.buffer > 0.0 and self.coyote > 0.0:
             self.vy = self.jump_vy()
             self.buffer = 0.0
@@ -151,6 +199,14 @@ class Player:
 
         if in_water:
             self.vy = min(FALL_MAX_W, self.vy + GRAVITY_W * dt)
+        elif on_vine and not vine_jump:
+            # 挂在藤上不吃重力：w / W 往上、s 往下，什么都不按就停在原处
+            if ("w" in keys) or ("W" in keys):
+                self.vy = -CLIMB_SPEED
+            elif "s" in keys:
+                self.vy = CLIMB_SPEED
+            else:
+                self.vy = 0.0
         else:
             self.vy = min(FALL_MAX, self.vy + GRAVITY * dt)
         self.on_ground = False
