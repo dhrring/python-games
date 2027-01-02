@@ -2,7 +2,6 @@
 """玩家角色：移动、跳跃、游泳、变大与火球形态、无敌状态、碰撞解算。
 
 常量与关卡在 核心.py，平台与实体的接住在 游戏.py。
-藤蔓（v）的抓取与攀爬也在这里：抓着时不吃饭重力，w 上爬、s 下滑、空格蹬出去跳。
 """
 
 from 核心 import *  # noqa: F401,F403
@@ -19,6 +18,8 @@ class Player:
         self.on_ground = False
         self.on_vine = False    # 手抓着藤蔓：挂在上面不落，按 w / s 上下爬
         self.vine_cd = 0.0      # 刚蹬离藤蔓的短暂冷却，免得同帧又被抓回去
+        self.drop_t = 0.0       # 刚从单向薄台往下钻的落空时间：这段时间薄台不再接住人
+        self.on_oneway = False  # 脚底下踩的是单向薄台（按 s 就能钻下去）
         self.coyote = 0.0
         self.buffer = 0.0
         self.big = False
@@ -64,6 +65,13 @@ class Player:
                     return True
         return False
 
+    def standing_on_oneway(self, level):
+        """脚底下那一行是不是单向薄台：只有站在上面才作数，按 s 就能往下钻。"""
+        if level is None or not getattr(level, "has_oneway", False):
+            return False
+        row = int(math.floor(self.y + self.h + 0.05))
+        return any(level.oneway(c, row) for c in self._cols())
+
     def belt_speed(self, level):
         """脚底下有没有传送带：有就返回它拖人的速度（左负右正），没有返回 0。"""
         if level is None or not getattr(level, "has_belt", False):
@@ -107,6 +115,7 @@ class Player:
         self.fire_cd = max(0.0, self.fire_cd - dt)
         self.swim_cd = max(0.0, self.swim_cd - dt)
         self.vine_cd = max(0.0, self.vine_cd - dt)
+        self.drop_t = max(0.0, self.drop_t - dt)
         if self.riding is not None and self.on_ground:
             # 站在平台上：跟着台面一起平移 / 升降，不会被甩下来
             mdx = getattr(self.riding, "dx", 0.0)
@@ -138,6 +147,14 @@ class Player:
             self.coyote = COYOTE
         else:
             self.coyote = max(0.0, self.coyote - dt)
+        # 单向薄台：站在上面按 s 就往下钻，不用先跳——薄台挡上不挡下，钻过去落到下面
+        if ("s" in keys) and self.on_ground and not in_water and not on_vine:
+            if self.standing_on_oneway(game.level):
+                self.drop_t = ONEWAY_DROP
+                self.vy = 1.6
+                self.on_ground = False
+                self.coyote = 0.0
+                self.buffer = 0.0
         if jump:
             self.buffer = BUFFER
         else:
@@ -219,6 +236,8 @@ class Player:
                 self._move_x(game.level, belt * dt)
         if not self.on_ground:
             self.riding = None
+        # 这一帧是不是踩在单向薄台上（HUD / 自检看这个，按 s 就能钻下去）
+        self.on_oneway = self.on_ground and self.drop_t <= 0.0 and self.standing_on_oneway(game.level)
 
     def move(self, level, game, dt):
         dx = self.vx * dt
@@ -248,6 +267,18 @@ class Player:
                 self.x = col + 1 + 1e-6
                 self.vx = 0.0
 
+    def _land_oneway(self, level, row, bottom_prev):
+        """单向薄台接人：只有脚底是从这一行上沿跨进来才落住，横向穿进 / 从下往上顶都不接。"""
+        if self.drop_t > 0.0:
+            # 刚从这块板往下钻：这一小段时间里薄台一律不接，人才落得下去
+            return False
+        if level is None or not getattr(level, "has_oneway", False):
+            return False
+        if bottom_prev > row + 1e-6:
+            # 这一小步之前脚底已经在平台那一行里了：不是从上方落下来的，放它过去
+            return False
+        return any(level.oneway(c, row) for c in self._cols())
+
     def _move_y(self, level, game, dy):
         if dy == 0.0:
             return
@@ -273,6 +304,12 @@ class Player:
                     self.vy = 0.0
                     self.on_ground = True
                     self.riding = lift
+                elif self._land_oneway(level, row, bottom_prev):
+                    # 单向薄台：脚底从上方跨进这一行就落住，从下面顶则穿过去
+                    self.y = row - self.h - 1e-6
+                    self.vy = 0.0
+                    self.on_ground = True
+                    self.riding = None
         else:
             row = int(math.floor(self.y + 1e-6))
             for c in cols:
