@@ -71,7 +71,7 @@ def run(M):
             print("  OK  " + name)
         else:
             stat["bad"] += 1
-            print("  FAIL  " + name)
+            print("  FAIL " + name)
 
     print("自检开始")
     for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5), (_p6, _r6),
