@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """终端马里奥的自检入口（python3 马里奥.py --check 时由引擎加载）。
 
-用例按版本切成十五组放在 自检一.py～自检十五.py，避免单文件过长；
-这里只负责注入引擎符号、提供 check 回调、跑完十五组并汇总。
+用例按版本切成十六组放在 自检一.py～自检十六.py，避免单文件过长；
+这里只负责注入引擎符号、提供 check 回调、跑完十六组并汇总。
 """
 
 import math
@@ -22,6 +22,7 @@ from 自检十二 import prepare as _p12, run as _r12
 from 自检十三 import prepare as _p13, run as _r13
 from 自检十四 import prepare as _p14, run as _r14
 from 自检十五 import prepare as _p15, run as _r15
+from 自检十六 import prepare as _p16, run as _r16
 
 
 NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire", "Crumble",
@@ -52,6 +53,7 @@ NAMES = ("load_level", "Game", "Entity", "Fireball", "Lift", "Mover", "BossFire"
          "BOSS_SPEED", "BOSS2_HP", "BOSS2_H", "BOSS2_SPEED", "BOSS2_HIT_SCORE", "BOSS2_SCORE", "BOSS2_JUMP",
          "QBLOCK",
          "CLIMB", "CLIMB_SPEED", "CLIMB_SIDE", "CLIMB_JUMP", "JUMP_BASE", "VINE_CD", "HIDDEN", "level_name",
+         "ONEWAY", "ONEWAY_DROP", "MUSH_BLOCK",
          "next_level")
 
 
@@ -69,13 +71,13 @@ def run(M):
             print("  OK  " + name)
         else:
             stat["bad"] += 1
-            print("  FAIL " + name)
+            print("  FAIL  " + name)
 
     print("自检开始")
     for prepare, run in ((_p1, _r1), (_p2, _r2), (_p3, _r3), (_p4, _r4), (_p5, _r5), (_p6, _r6),
                          (_p7, _r7), (_p8, _r8), (_p9, _r9), (_p10, _r10), (_p11, _r11),
                          (_p12, _r12), (_p13, _r13), (_p14, _r14),
-                         (_p15, _r15)):
+                         (_p15, _r15), (_p16, _r16)):
         prepare(engine)
         run(check)
 
