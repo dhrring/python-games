@@ -143,6 +143,9 @@ CLIMB_JUMP = 0.85    # 从藤上蹬出去那一跳的初速折扣（相对 JUMP_
 CLIMB_SIDE_JUMP = 3.0    # 蹬出去时顺带给的横向初速，落在藤外侧
 VINE_CD = 0.18       # 蹬离藤蔓后的抓取冷却（秒），别刚跳开又被抓回去
 
+ONEWAY = "+"         # 单向薄台：只从上面踩得住，从下面顶得穿，站在上面按 s 能钻下去
+ONEWAY_DROP = 0.30   # 从薄台往下钻之后的落空时间（秒），这段时间不再被同一块板接住
+
 BELT_L = "["         # 向左的传送带：跟地面一样实心，站上去会被它往左拽
 BELT_R = "]"         # 向右的传送带：站上去会被往右拽，顺着跑更快、逆着跑明显拖沓
 BELT_SPEED = 2.2     # 传送带把人横着拖的速度（格/秒），比走路慢、比站着强
@@ -250,6 +253,7 @@ COLORS = {
     "[": "208",
     "]": "214",
     "v": "35",
+    "+": "178",
     "r": "245",
 }
 
@@ -351,6 +355,8 @@ class Level:
         self.has_belt = any((BELT_L in row) or (BELT_R in row) for row in self.rows)
         # 这一关有没有藤蔓：没有就不做攀爬判定，旧关卡的手感一个字节都不动
         self.has_vine = any(CLIMB in row for row in self.rows)
+        # 这一关有没有单向薄台：没有就不做「从上面才踩得住」的判定，旧关卡完全不受影响
+        self.has_oneway = any(ONEWAY in row for row in self.rows)
         # 石柱的原始位置：掉命重开时整根摆回去，免得推丢了的柱子再也不回来
         self.push_specs = [(c, r) for r in range(len(self.rows)) for c in range(len(self.rows[r]))
                            if self.rows[r][c] == PUSH]
@@ -372,6 +378,10 @@ class Level:
     def put(self, col, row, ch):
         if 0 <= row < len(self.rows) and 0 <= col < len(self.rows[row]):
             self.rows[row][col] = ch
+
+    def oneway(self, col, row):
+        """这一格是不是单向薄台：只从上面踩得住，从下面穿得过去。"""
+        return self.at(col, row) == ONEWAY
 
     def solid(self, col, row):
         if col < 0:
