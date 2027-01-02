@@ -153,7 +153,7 @@ def run(check):
         g5.step({"s"})
     check(p5.y > 11.9 and p5.on_ground, "按住 s 一路缩回地面（y={:.2f}）".format(p5.y))
 
-    # 不爬藤硬闯：地面上确实拦得住人（洞顶石柱 + 深坑），说明藤不是装饰
+    # 不爬藤硬闭：地面上确实拦得住人（洞顶石柱 + 深坑），说明藤不是装饰
     g6, p6 = _bare("1-1", 4.0, 0.0)
     g6.level = load_level("3-1")
     p6.x, p6.y = 4.0, 11.0
@@ -179,9 +179,9 @@ def run(check):
     data, nxt = record_clear(data, "2-9", 15000)
     check(nxt == "3-1", "打完 2-9 解锁世界 3 第一关 3-1")
     data, nxt = record_clear(data, "3-1", 16000)
-    check(nxt is None, "3-1 是当前最后一关，后面没有下一关")
-    check(next_level("2-9") == "3-1" and next_level("3-1") is None,
-          "3-1 排在 2-9 后面，是第十九关（序号 18）")
+    check(nxt == "3-2", "打完 3-1 接着解锁 3-2 悬空栈道（v0.20.0 起 3-1 不再是最后一关）")
+    check(next_level("2-9") == "3-1" and next_level("3-1") == "3-2",
+          "3-1 排在 2-9 后面，是第十九关（序号 18），后面还接 3-2")
     check(level_name("3-1") == "3-1" and level_name(19) == "3-1", "存档里 19 / \"3-1\" 都归一到 3-1")
 
     g8 = Game(load_level("1-1"))
